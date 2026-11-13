@@ -63,12 +63,21 @@ class HeadId {
   static float ohmsToVolts(float r) { return kVref * r / (r + kPullup); }
 
   static const HeadParams* table(int& count);
+
+  // Sets p.overweight: static holding torque (mass * g * CoM offset) must stay below 60 % of what
+  // the motor can give at p.voltage_limit; the other 40 % is kept for the tremor torque.
+  static void checkTorque(HeadParams& p, const MotorSpec& motor = MotorSpec{});
+  // True if a and b are the same head. Known heads match by type; two GENERIC heads match only
+  // if their resistors agree within the classification tolerance (so a swap is noticed).
+  static bool sameHead(const HeadParams& a, const HeadParams& b);
 };
 
-// Debounces head changes: the classification must be stable for N consecutive reads.
+// Debounces head changes: the classification must be stable for N consecutive ADC samples.
+// Call update() once per NEW ADC sample, not once per control tick, or the debounce time
+// collapses (the firmware reads the head ADC at 100 Hz but ticks at 1 kHz).
 class HeadDetector {
  public:
-  explicit HeadDetector(int stable_reads = 20) : need_(stable_reads) {}
+  explicit HeadDetector(int stable_reads = 8) : need_(stable_reads) {}  // 8 samples = 80 ms at 100 Hz
   // Returns true when the confirmed head changed.
   bool update(float volts);
   const HeadParams& current() const { return current_; }
@@ -76,7 +85,7 @@ class HeadDetector {
  private:
   int need_;
   int count_ = 0;
-  HeadType candidate_ = HeadType::None;
+  HeadParams candidate_;
   HeadParams current_;
 };
 

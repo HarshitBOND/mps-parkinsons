@@ -46,6 +46,7 @@ SimpleFOC angle loop (×3) ◄─ MT6835 encoders                ◄────
 ```
 
 - **Why a band-pass and not "low-pass + high-pass":** a 2nd-order band-pass has gain 1 and phase 0 at its centre frequency, so at the patient's own tremor frequency the counter-motion is neither late nor too small. A plain high-pass or low-pass shifts the phase at 4–6 Hz, and the correction then arrives late and cancels less.
+- **Phase of the whole chain is not 0°.** Only the band-pass alone has phase 0 at f0. The 1.5 Hz high-pass in front of it leads by ≈ +25° at 5 Hz, which roughly cancels the ≈ 20° lag of the 25 Hz motor loop (checked by `test_hp_lead_offsets_motor_lag`). If you change `hp_hz` or the motor tuning, re-check the net phase and `sim/run_sim.py`.
 - **Why IK:** joints 2 and 3 move with joint 1. A handle wobble at the 90° cup pose needs a different motor mix than at the straight spoon pose. A fixed "IMU axis i → motor i" mapping would be wrong. [GimbalKinematics.h](lib/mps_core/src/GimbalKinematics.h): `R = Rx(q1)·Ry(q2)·Rz(q3)`.
 - **Gimbal lock rule:** joint 2 (the middle one) must stay away from ±90°. Put big bends, like the cup's 90°, on **joint 3**. POSE refuses a pose that is too close to lock (LED error and 3 buzzes).
 - **ESP-DSP:** we deliberately use our own portable `Biquad`, so the identical code runs in the simulator. ESP-DSP is only worth it later for an on-device FFT.
@@ -55,10 +56,10 @@ Tremor at 5 Hz, 3°, with slowly drifting frequency and amplitude, plus reach-to
 
 | Scenario | Tip tremor, rigid tool | Stabilised | Voluntary motion kept |
 |---|---|---|---|
-| Spoon, straight | 2.53 mm rms | 0.45 mm (**−82 %**) | 0 dB (fully) |
-| Cup, 90° + level-hold | 3.94 mm | 0.77 mm (**−80 %**) | −3 dB (tilt held level on purpose) |
-| Spoon, odd user pose | 2.35 mm | 0.42 mm (**−82 %**) | 0 dB |
-| Spoon, 7 Hz / 2° patient | 1.69 mm | 0.36 mm (−79 %) | |
+| Spoon, straight | 2.53 mm rms | 0.43 mm (**−83 %**) | 0 dB (fully) |
+| Cup, 90° + level-hold | 3.94 mm | 0.75 mm (**−81 %**) | −3 dB (tilt held level on purpose) |
+| Spoon, odd user pose | 2.35 mm | 0.40 mm (**−83 %**) | 0 dB |
+| Spoon, 7 Hz / 2° patient | 1.69 mm | 0.39 mm (−77 %) | |
 
 The real motors will be worse than the model. Re-measure on hardware with `tools/serial_plot.py`.
 
@@ -119,8 +120,8 @@ lib/mps_core/src/   PORTABLE C++17. No Arduino headers. Runs on the ESP32 AND th
   Math3D.h            Vec3, Mat3, exp map
   Biquad.*            RBJ biquads + leaky integrator
   OrientationFilter.* Mahony (gravity direction for level-hold)
-  TremorCalibrator.*  streaming Goertzel bank 2.5–12 Hz → f0, bw, amplitude
-  HeadId.*            resistor → head params, torque check, debounce
+  TremorCalibrator.*  streaming Goertzel bank 2.5–12 Hz (0.04 Hz bins) → f0, bw, amplitude (band energy)
+  HeadId.*            resistor → head params, torque check, debounce (per ADC sample)
   GimbalKinematics.h  FK / IK / gimbal-lock / clamp
   Stabilizer.*        HP → BP → integrate → IK
   Controller.*        state machine: BOOT→CAL_SENSORS→NO_HEAD→MOVE_TO_POSE→IDLE⇄POSE→CAL_TREMOR→STABILIZE (+LOW_BATTERY, FAULT)
@@ -146,13 +147,15 @@ hardware/WIRING.md   power path, pin table, head connector, resistor table
 
 ```bash
 source .venv/bin/activate                 # PlatformIO + numpy/scipy/matplotlib/pyserial live here
-pio test -e native                        # 23 unit tests on the Mac
+pio test -e native                        # 31 unit tests on the Mac
 python sim/run_sim.py                     # SIL simulation, plots in sim/out/*.png
 python sim/run_sim.py --scenario cup --f0 6.5 --amp 4
 pio run -e esp32s3                        # build firmware
 pio run -e esp32s3 -t upload              # flash over USB
 python tools/serial_plot.py               # live telemetry (921600 baud)
 ```
+
+Haptic buzz: the motors make it, so the HAL powers them briefly for it even in NO_HEAD and POSE (`Outputs::haptic_ok`). It is dropped in BOOT, FAULT and LOW_BATTERY, where the motors must stay off. Head ID is debounced over 8 *ADC samples* (80 ms at the 100 Hz ADC rate; `Inputs::head_fresh`), not over 1 kHz ticks.
 
 Serial commands to the device: `z` = save joint zero (head straight), `p` = print profile, `r` = wipe the profile and poses, `a` = redo the FOC alignment next boot.
 
@@ -168,7 +171,7 @@ Serial commands to the device: `z` = save joint zero (head straight), `p` = prin
 
 ## 8. Tooling and where things are tested
 - **Mac:** `.venv` (PlatformIO Core, numpy, scipy, matplotlib, pyserial), cmake, PrusaSlicer. VS Code extensions installed: clangd, Serial Monitor, Wokwi. The Mac disk is nearly full, so heavy builds run in the cloud.
-- **Cloud (GitHub Actions, private repo `mps-parkinsons`):** every push runs `.github/workflows/ci.yml`: 23 unit tests, the tremor simulation (plots saved as an artifact), and a **real ESP32-S3 firmware build** (firmware.bin saved as an artifact). Check with `gh run list` / `gh run view`.
+- **Cloud (GitHub Actions, private repo `mps-parkinsons`):** every push runs `.github/workflows/ci.yml`: 31 unit tests, the tremor simulation (plots saved as an artifact), and a **real ESP32-S3 firmware build** (firmware.bin saved as an artifact). Check with `gh run list` / `gh run view`.
 - **Platform note:** the firmware uses the **pioarduino** platform (Arduino-ESP32 3.x) because current SimpleFOC refuses Arduino-ESP32 2.x. Do not switch back to the stock `espressif32` platform.
 - Not installed: PlatformIO IDE extension (disk), KiCad, FreeCAD (`brew install --cask kicad freecad` needs ~8 GB). OpenSCAD's cask is disabled. Fusion 360 needs an Autodesk login.
 - Wokwi cannot simulate BLDC + SimpleFOC + MT6835, so the motor/tremor simulator is the SIL in `sim/`. Wokwi is only useful for buttons, LED and head-ID logic and needs a free token.

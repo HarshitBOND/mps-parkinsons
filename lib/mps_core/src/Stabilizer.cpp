@@ -26,8 +26,9 @@ void Stabilizer::start(const Vec3& q_home, const Vec3& up_body) {
   for (int i = 0; i < 3; ++i) {
     hp_[i].reset(); bp_[i].reset(); integ_[i].reset();
     // Pre-load the level low-pass with the current value to avoid a start-up jump.
+    // Closed-form steady state: no loop, so this is safe inside the 1 kHz tick.
     lp_up_[i].reset();
-    for (int k = 0; k < int(fs_ * 3); ++k) lp_up_[i].process(up_body[i]);
+    lp_up_[i].presetDc(up_body[i]);
   }
 }
 

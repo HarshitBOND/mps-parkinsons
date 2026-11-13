@@ -8,6 +8,13 @@
 //   joint command q = IK(T), clamped to q_home +/- joint limit
 //
 // Voluntary motion (< ~2 Hz) is NOT cancelled, so the spoon still follows the hand to the mouth.
+//
+// Phase budget at f0 = 5 Hz (the band-pass alone is 0 deg, but the chain is not):
+//   high-pass 1.5 Hz  : +25 deg (lead)
+//   leaky integrator  :  -2 deg (tau = 1 s)
+//   motor + SimpleFOC :  about -20 deg (25 Hz position loop, zeta 0.8, plus ~1 ms delay)
+// The high-pass lead therefore roughly cancels the motor lag. Changing hp_hz or the motor loop
+// bandwidth changes the net phase: re-run sim/run_sim.py and test_hp_lead_offsets_motor_lag.
 #pragma once
 #include "Biquad.h"
 #include "GimbalKinematics.h"

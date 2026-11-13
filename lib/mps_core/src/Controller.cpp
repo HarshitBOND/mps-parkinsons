@@ -54,7 +54,7 @@ Outputs Controller::step(const Inputs& in) {
 
   Button::Event ea = a_.update(in.btn_a, dt);
   Button::Event eb = b_.update(in.btn_b, dt);
-  bool head_changed = heads_.update(in.head_volts);
+  bool head_changed = in.head_fresh ? heads_.update(in.head_volts) : false;
   const HeadParams& head = heads_.current();
 
   // ---- global guards -------------------------------------------------------
@@ -166,7 +166,9 @@ Outputs Controller::step(const Inputs& in) {
       break;
 
     case State::Fault:
-      if (eb == Button::Event::Long || (head_changed && head.type == HeadType::None)) {
+      // Leave FAULT when the shorted head is removed OR replaced by anything that is not shorted.
+      // Resetting the detector makes it re-announce the new head from NO_HEAD.
+      if (eb == Button::Event::Long || (head_changed && head.type != HeadType::Shorted)) {
         heads_ = HeadDetector();
         enter(State::NoHead);
       }
@@ -202,6 +204,8 @@ Outputs Controller::step(const Inputs& in) {
       case State::Fault: out.led = Led::Error; break;
     }
   }
+  out.haptic_ok = state_ != State::Boot && state_ != State::CalibrateSensors &&
+                  state_ != State::Fault && state_ != State::LowBattery;
   out.haptic_pulses = pending_haptic_;
   pending_haptic_ = 0;
   return out;

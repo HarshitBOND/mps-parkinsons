@@ -32,13 +32,21 @@ const HeadParams kTable[] = {
 };
 constexpr int kTableN = sizeof(kTable) / sizeof(kTable[0]);
 
-void checkTorque(HeadParams& p, const MotorSpec& m) {
+}  // namespace
+
+void HeadId::checkTorque(HeadParams& p, const MotorSpec& m) {
   float need = p.mass_kg * kG * p.com_m;
   float have = m.max_torque(p.voltage_limit);
   p.overweight = need > 0.6f * have;  // keep 40 % for the dynamic (tremor) torque
 }
 
-}  // namespace
+bool HeadId::sameHead(const HeadParams& a, const HeadParams& b) {
+  if (a.type != b.type) return false;
+  if (a.type != HeadType::Generic) return true;
+  if (a.r_nominal_ohm <= 0 || b.r_nominal_ohm <= 0) return false;
+  float ratio = a.r_nominal_ohm / b.r_nominal_ohm;
+  return ratio < kBinTolerance && ratio > 1.0f / kBinTolerance;
+}
 
 const HeadParams* HeadId::table(int& count) {
   count = kTableN;
@@ -93,14 +101,14 @@ HeadParams HeadId::classify(float volts, const MotorSpec& m) {
 
 bool HeadDetector::update(float volts) {
   HeadParams p = HeadId::classify(volts);
-  if (p.type != candidate_) {
-    candidate_ = p.type;
+  if (!HeadId::sameHead(p, candidate_)) {
+    candidate_ = p;
     count_ = 0;
     return false;
   }
   if (count_ < need_) ++count_;
-  if (count_ == need_ && candidate_ != current_.type) {
-    current_ = p;
+  if (count_ == need_ && !HeadId::sameHead(candidate_, current_)) {
+    current_ = candidate_;
     return true;
   }
   return false;

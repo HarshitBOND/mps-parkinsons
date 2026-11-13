@@ -1,5 +1,6 @@
 #include "TremorCalibrator.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace mps {
@@ -17,7 +18,7 @@ void TremorCalibrator::start(float fs_in, float duration_s) {
       bank_[a][b] = Goertzel{2.0f * std::cos(2 * kPi * f / kFsDecim), 0, 0};
     }
     for (int b = 0; b < kLowBins; ++b) {
-      float f = 0.5f + 0.25f * b;
+      float f = kLowMin + kLowStep * b;
       low_[a][b] = Goertzel{2.0f * std::cos(2 * kPi * f / kFsDecim), 0, 0};
     }
   }
@@ -70,14 +71,30 @@ void TremorCalibrator::finish() {
     if (std::fabs(d) > 1e-12f) f0 += clampf(0.5f * (y0 - y2) / d, -0.5f, 0.5f) * kFstep;
   }
 
-  // Amplitude: Goertzel power P of a sine with amplitude A over N samples = (A*N/2)^2.
+  // Amplitude from the band ENERGY around the peak, not from the peak bin. The peak bin scallops
+  // (a tone between two bins reads up to 36 % low) and a frequency that wanders during the window
+  // is spread over many bins. Parseval, with bins dF apart and independent DFT bins fs/N apart:
+  //   rate_amp^2 = 4 * dF * sum(P_bin - noise_floor) / (N * fs)
+  // The noise floor is the per-axis median bin power (the tremor occupies few of the bins).
+  const int half = int(kBandHalfHz / kFstep + 0.5f);
+  const int b0 = peak - half < 0 ? 0 : peak - half;
+  const int b1 = peak + half > kBins - 1 ? kBins - 1 : peak + half;
   float best_axis_p = 0;
   Vec3 w;
   for (int a = 0; a < 3; ++a) {
-    w[a] = bank_[a][peak].power();
-    if (w[a] > best_axis_p) best_axis_p = w[a];
+    float p[kBins];
+    for (int b = 0; b < kBins; ++b) p[b] = bank_[a][b].power();
+    std::nth_element(p, p + kBins / 2, p + kBins);
+    const float floor_p = p[kBins / 2];
+    float sum = 0;
+    for (int b = b0; b <= b1; ++b) {
+      float e = bank_[a][b].power() - floor_p;
+      if (e > 0) sum += e;
+    }
+    w[a] = sum;
+    if (sum > best_axis_p) best_axis_p = sum;
   }
-  float rate_amp = 2.0f * std::sqrt(best_axis_p) / float(n_);
+  float rate_amp = std::sqrt(4.0f * kFstep * best_axis_p / (float(n_) * kFsDecim));
   float amp = rate_amp / (2 * kPi * f0);
   for (int a = 0; a < 3; ++a) w[a] = best_axis_p > 0 ? std::sqrt(w[a] / best_axis_p) : 1.0f;
 
@@ -85,13 +102,13 @@ void TremorCalibrator::finish() {
   for (int a = 0; a < 3; ++a) {
     for (int b = 0; b < kLowBins; ++b) {
       // compare angle power, not rate power: divide by w^2
-      float f = 0.5f + 0.25f * b;
-      low_p += low_[a][b].power() / (f * f);
+      float f = kLowMin + kLowStep * b;
+      low_p += low_[a][b].power() / (f * f) * kLowStep;
     }
   }
   for (int b = lo; b <= hi; ++b) {
     float f = kFmin + b * kFstep;
-    band_p += spec[b] / (f * f);
+    band_p += spec[b] / (f * f) * kFstep;
   }
 
   result_.f0_hz = f0;

@@ -46,10 +46,28 @@ static void test_table_heads_within_motor_torque() {
 
 static void test_300g_cup_flagged_overweight() {
   HeadParams p = HeadId::fromType(HeadType::Cup);
+  TEST_ASSERT_FALSE(p.overweight);  // the real 100 g, 2 cm cup is fine
   p.mass_kg = 0.300f;
   p.com_m = 0.06f;
   MotorSpec m;
-  TEST_ASSERT_TRUE(p.mass_kg * 9.81f * p.com_m > m.max_torque(p.voltage_limit));
+  TEST_ASSERT_TRUE(p.mass_kg * 9.81f * p.com_m > m.max_torque(p.voltage_limit));  // beyond the motor
+  HeadId::checkTorque(p, m);
+  TEST_ASSERT_TRUE(p.overweight);  // and the flag the firmware relies on is actually raised
+}
+
+static void test_swapping_between_generic_heads_is_detected() {
+  HeadDetector d(5);
+  int changes = 0;
+  for (int i = 0; i < 10; ++i) changes += d.update(HeadId::ohmsToVolts(5000));
+  TEST_ASSERT_EQUAL(1, changes);
+  TEST_ASSERT_FLOAT_WITHIN(0.002f, 0.025f, d.current().mass_kg);
+  // 8 kOhm is also generic (between the 6.8k and 10k bins) but a different head.
+  for (int i = 0; i < 10; ++i) changes += d.update(HeadId::ohmsToVolts(8000));
+  TEST_ASSERT_EQUAL(2, changes);
+  TEST_ASSERT_FLOAT_WITHIN(0.002f, 0.040f, d.current().mass_kg);
+  // Small resistor jitter on the same generic head must NOT count as a swap.
+  for (int i = 0; i < 10; ++i) changes += d.update(HeadId::ohmsToVolts(8000 * 1.03f));
+  TEST_ASSERT_EQUAL(2, changes);
 }
 
 static void test_head_detector_debounce() {
@@ -103,6 +121,7 @@ int main() {
   RUN_TEST(test_table_heads_within_motor_torque);
   RUN_TEST(test_300g_cup_flagged_overweight);
   RUN_TEST(test_head_detector_debounce);
+  RUN_TEST(test_swapping_between_generic_heads_is_detected);
   RUN_TEST(test_ik_roundtrip_spoon_and_cup_poses);
   RUN_TEST(test_same_handle_roll_needs_different_motors_at_cup_pose);
   RUN_TEST(test_gimbal_lock_detection);

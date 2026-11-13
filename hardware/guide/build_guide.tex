@@ -1,0 +1,1206 @@
+% MPS Parkinsons - Prototype Build Manual (perfboard + bare ESP32-S3 DevKit, no custom PCB)
+% Build:  cd hardware/guide && tectonic build_guide.tex     (or: pdflatex build_guide.tex, twice)
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[margin=18mm,top=20mm,bottom=20mm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathmorphing}
+\usepackage{booktabs,longtable,array,tabularx}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{amssymb}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+% ---------- look ----------
+\definecolor{cVBAT}{RGB}{200,30,30}
+\definecolor{cGND}{RGB}{20,20,20}
+\definecolor{c3V3}{RGB}{220,170,0}
+\definecolor{c5V}{RGB}{240,120,0}
+\definecolor{cSPI}{RGB}{0,130,60}
+\definecolor{cCS}{RGB}{120,120,120}
+\definecolor{cDRV}{RGB}{30,80,200}
+\definecolor{cOTH}{RGB}{140,60,170}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small MPS Parkinsons stabiliser}
+\rhead{\small Prototype Build Manual v1.0}
+\cfoot{\small Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newtcolorbox{stopbox}{colback=red!6,colframe=red!70!black,fonttitle=\bfseries,title={STOP -- read this}}
+\newtcolorbox{dangerbox}{colback=red!10,colframe=red!80!black,fonttitle=\bfseries,title={DANGER}}
+\newtcolorbox{notebox}{colback=blue!4,colframe=blue!50!black,fonttitle=\bfseries,title={Good to know}}
+\newtcolorbox{testbox}[1]{colback=green!5,colframe=green!45!black,fonttitle=\bfseries,title={TEST #1 -- do not continue until it passes}}
+
+\newcommand{\hole}[2]{\textsf{\textbf{R#1\,C#2}}}
+\newcommand{\pin}[1]{\textsf{\textbf{#1}}}
+\newcommand{\ohm}{\ensuremath{\,\Omega}}
+\newcommand{\kohm}{\ensuremath{\,\mathrm{k}\Omega}}
+\newcommand{\uF}{\ensuremath{\,\mu\mathrm{F}}}
+\newcommand{\dg}{\ensuremath{^\circ}}
+\newcommand{\w}[1]{\textsf{\textbf{[#1]}}}
+\newlist{checks}{itemize}{1}
+\setlist[checks]{label=$\square$,leftmargin=1.6em,itemsep=1pt}
+\newlist{steps}{enumerate}{1}
+\setlist[steps]{label=\textbf{\arabic*.},leftmargin=2em,itemsep=3pt}
+
+% ---------- perfboard drawing (used for top and mirrored bottom view) ----------
+% #1 = anchor for labels on the right side of the board (west for top view, east for bottom view)
+\newcommand{\perfboard}[1]{%
+  \fill[green!12!brown!20,rounded corners=2pt] (0.3,-0.3) rectangle (24.7,-18.7);
+  \foreach \c in {1,...,24}{\foreach \r in {1,...,18}{\fill[gray!55] (\c,-\r) circle (0.09);}}
+  \foreach \c in {1,...,24}{\node[gray!80!black,font=\sffamily\tiny] at (\c,0.05) {\c};}
+  \foreach \r in {1,...,18}{\node[gray!80!black,font=\sffamily\tiny] at (-0.15,-\r) {\r};}
+  % DevKit outline
+  \draw[blue!70!black,dashed,thick] (-1.6,-0.4) rectangle (24.6,-11.6);
+  \node[blue!70!black,font=\sffamily\scriptsize,align=center] at (12.5,-6) {ESP32-S3 DevKit plugs in here\\(USB ports at column-1 end, overhanging the board)};
+  % sockets
+  \fill[black!75] (1.55,-0.6) rectangle (23.45,-1.4);
+  \fill[black!75] (1.55,-10.6) rectangle (23.45,-11.4);
+  \foreach \n in {1,...,22}{\fill[white] ({24-\n},-1) circle (0.13); \fill[white] ({24-\n},-11) circle (0.13);}
+  \node[font=\sffamily\scriptsize\bfseries] at (0.9,-1) {J1};
+  \node[font=\sffamily\scriptsize\bfseries] at (0.9,-11) {J3};
+  \foreach \n/\l in {1/3V3,2/3V3,3/RST,4/IO4,5/IO5,6/IO6,7/IO7,8/IO15,9/IO16,10/IO17,11/IO18,12/IO8,13/IO3,14/IO46,15/IO9,16/IO10,17/IO11,18/IO12,19/IO13,20/IO14,21/5V,22/GND}
+    {\node[rotate=90,anchor=east,font=\sffamily\tiny] at ({24-\n},-1.55) {\l};}
+  \foreach \n/\l in {1/GND,2/TX,3/RX,4/IO1,5/IO2,6/IO42,7/IO41,8/IO40,9/IO39,10/IO38,11/IO37,12/IO36,13/IO35,14/IO0,15/IO45,16/IO48,17/IO47,18/IO21,19/IO20,20/IO19,21/GND,22/GND}
+    {\node[rotate=90,anchor=west,font=\sffamily\tiny] at ({24-\n},-10.45) {\l};}
+  % buses
+  \draw[cSPI,line width=2.2pt] (1,-13) -- (12,-13);
+  \draw[cSPI,line width=2.2pt] (1,-14) -- (12,-14);
+  \draw[cSPI,line width=2.2pt] (1,-15) -- (12,-15);
+  \draw[c3V3,line width=2.2pt] (1,-16) -- (24,-16);
+  \draw[cGND,line width=2.2pt] (1,-17) -- (19,-17);
+  \draw[cVBAT,line width=2.2pt] (13,-18) -- (24,-18);
+  \node[anchor=#1,font=\sffamily\tiny,cSPI] at (12.35,-13) {SCK bus};
+  \node[anchor=#1,font=\sffamily\tiny,cSPI] at (12.35,-14) {MOSI bus};
+  \node[anchor=#1,font=\sffamily\tiny,cSPI] at (12.35,-15) {MISO bus};
+  \node[anchor=#1,font=\sffamily\tiny,c3V3!70!black] at (24.9,-16) {3V3 bus};
+  \node[anchor=#1,font=\sffamily\tiny] at (24.9,-17) {GND bus ends at C19};
+  \node[anchor=#1,font=\sffamily\tiny,cVBAT] at (24.9,-18) {VBAT bus C13--C24};
+  % solder bridges
+  \draw[gray!60!black,line width=3pt,line cap=round] (21,-15) -- (23,-15);
+  \draw[gray!60!black,line width=3pt,line cap=round] (20,-17) -- (22,-17);
+  % resistors
+  \draw[orange!80!black,line width=1.4pt] (23,-15) -- (23,-16);
+  \fill[orange!50] (22.8,-15.25) rectangle (23.2,-15.75);
+  \node[font=\sffamily\tiny,anchor=south] at (22.3,-14.7) {R1 10k};
+  \draw[orange!80!black,line width=1.4pt] (21,-17) -- (21,-18);
+  \fill[orange!50] (20.8,-17.25) rectangle (21.2,-17.75);
+  \node[font=\sffamily\tiny] at (22.4,-18.45) {R2 100k};
+  \draw[orange!80!black,line width=1.4pt] (19,-17) -- (20,-17);
+  \fill[orange!50] (19.25,-16.8) rectangle (19.75,-17.2);
+  \node[font=\sffamily\tiny] at (19.3,-18.45) {R3 22k};
+  % link wires (these run on the BOTTOM side)
+  \draw[cSPI,dashed,thick] (6,-1) -- (6,-13);
+  \draw[cSPI,dashed,thick] (7,-1) -- (7,-14);
+  \draw[cSPI,dashed,thick] (5,-1) -- (5,-15);
+  \draw[c3V3,dashed,thick] (23,-1) .. controls (24.4,-5) and (24.4,-12) .. (24,-16);
+  \draw[cGND,dashed,thick] (2,-11) -- (1,-17);
+  \draw[cGND,dashed,thick] (2,-1) .. controls (3.3,-4) and (3.3,-8) .. (3,-11);
+  \draw[cOTH,dashed,thick] (20,-11) -- (21,-15);
+  \draw[cOTH,dashed,thick] (19,-11) .. controls (19.5,-14) and (22.6,-15.5) .. (22,-17);
+  % device columns (off-board wires)
+  \foreach \c in {2,4,9,11}{\foreach \r in {13,...,17}{\draw[cOTH,thick] (\c,-\r) circle (0.24);}}
+  \node[font=\sffamily\tiny,cOTH] at (2,-12.35) {IMU};
+  \node[font=\sffamily\tiny,cOTH] at (4,-12.35) {ENC1};
+  \node[font=\sffamily\tiny,cOTH] at (9,-12.35) {ENC2};
+  \node[font=\sffamily\tiny,cOTH] at (11,-12.35) {ENC3};
+}
+
+\begin{document}
+
+% =====================================================================
+\begin{titlepage}
+\centering
+\vspace*{15mm}
+{\Huge\bfseries MPS Parkinsons\\[3mm] Multipurpose Stabiliser\par}
+\vspace{8mm}
+{\LARGE Prototype Build Manual\par}
+\vspace{3mm}
+{\large Bare ESP32-S3 DevKit + perfboard (no custom PCB)\par}
+\vspace{12mm}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[rounded corners=8pt,fill=gray!15,thick] (0,0) rectangle (9,1.6);
+  \node at (4.5,0.8) {handle: battery, perfboard, 3 drivers, IMU, buttons};
+  \draw[thick,fill=blue!10] (9,0.3) rectangle (10,1.3); \node[font=\scriptsize] at (9.5,1.55) {J1 roll};
+  \draw[thick,fill=blue!10] (10,0.3) rectangle (11,1.3); \node[font=\scriptsize] at (10.5,-0.25) {J2 pitch};
+  \draw[thick,fill=blue!10] (11,0.3) rectangle (12,1.3); \node[font=\scriptsize] at (11.5,1.55) {J3 bend};
+  \draw[very thick] (12,0.8) -- (13.5,0.8); \draw[very thick,fill=gray!40] (14,0.8) ellipse (0.6 and 0.35);
+  \node[font=\scriptsize] at (13.9,-0.1) {head (spoon...)};
+\end{tikzpicture}
+\vspace{12mm}
+
+\begin{tcolorbox}[colback=yellow!10,colframe=orange!80!black,width=0.9\textwidth,fonttitle=\bfseries,title=Read before you touch anything]
+\begin{itemize}[leftmargin=1.2em]
+\item Follow this manual \textbf{exactly, in order, one step at a time}. Do not improvise, do not ``save time''.
+\item Tick every box $\square$ with a pen as you finish it. A box that is not ticked is not done.
+\item Every stage ends with a \textbf{TEST}. If a test fails: \textbf{stop}. Go to the Troubleshooting chapter. Never continue past a failed test.
+\item The battery is \textbf{unplugged} at all times unless a step tells you to plug it in.
+\item This is a student prototype, \textbf{not a certified medical device}. Only use it on a person under supervision.
+\end{itemize}
+\end{tcolorbox}
+
+\vfill
+{\small Version 1.0 \quad 13 November 2026 \quad Matches firmware pin map \texttt{lib/mps\_hal/src/Pins.h} and \texttt{hardware/WIRING.md}\par}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{How to use this manual}
+
+\subsection{The rules}
+\begin{steps}
+\item \textbf{Two people.} One person reads the step out loud, the other does it. The reader checks the result and ticks the box.
+\item \textbf{One step at a time.} Read the whole step before you start it.
+\item \textbf{Test after every stage.} Each stage ends with a green TEST box. It tells you exactly what you must see. If you see anything else: stop.
+\item \textbf{Battery unplugged} while soldering, cutting or changing any wire. Always.
+\item \textbf{Label every wire.} Put a small flag of masking tape on \emph{both} ends of every wire with its name (example: \texttt{D2 IN3}). This one habit prevents most mistakes.
+\item \textbf{Never guess a pin.} Every module has its pin names printed next to the pins. Always connect by \emph{name}, never by position. If you cannot read a name, use a magnifier or phone camera zoom.
+\item \textbf{Write down every measurement} in the boxes provided. The software team needs them.
+\end{steps}
+
+\subsection{How holes on the perfboard are named}
+The perfboard is a grid of holes. We name each hole \hole{row}{column}. Example: \hole{17}{5} is row 17, column 5.
+\begin{itemize}
+\item Hold the board \textbf{component side up} (the side \emph{without} copper rings, or the side the parts sit on).
+\item \textbf{Column 1} is on the \textbf{left}, \textbf{row 1} is at the \textbf{top}.
+\item Before you start, take a permanent marker and write a big \textbf{``1''} next to hole \hole{1}{1} on \textbf{both} sides of the board, and write \textbf{TOP} on the component side.
+\end{itemize}
+\begin{stopbox}
+When you turn the board over to solder, \textbf{left and right swap}. Column 1 is then on the \emph{right}. This is the number-one perfboard mistake. Always use the \textbf{bottom view drawing} (Figure~\ref{fig:pbbottom}) when you solder on the bottom side, and always count from your marked ``1''.
+\end{stopbox}
+
+\subsection{Time plan}
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Stage & What & Time \\
+\midrule
+\ref{sec:prep} & Workspace, tools, parts check & 45 min \\
+\ref{sec:flash} & Install software, flash the bare DevKit & 30--60 min \\
+\ref{sec:pack} & Battery pack + BMS & 1.5 h \\
+\ref{sec:charger} & Charger + battery plug & 40 min \\
+\ref{sec:buck} & Set the 5 V buck converter + power switch & 30 min \\
+\ref{sec:hub} & Build the perfboard hub & 2--3 h \\
+\ref{sec:firstpower} & First power-up of hub + DevKit & 30 min \\
+\ref{sec:imu} & IMU (motion sensor) & 30 min \\
+\ref{sec:buttons} & Buttons & 20 min \\
+\ref{sec:head} & Head connector + head resistors & 45 min \\
+\ref{sec:enc} & 3 encoders + magnets & 1 h \\
+\ref{sec:motors} & 3 drivers + 3 motors (one joint at a time) & 1.5--2 h \\
+\ref{sec:zero} & Joint zero, first stabilisation & 30 min \\
+\ref{sec:final} & Final assembly into the 3D-printed body & 2--3 h \\
+\ref{sec:accept} & Final acceptance test & 45 min \\
+\midrule
+ & \textbf{Total} & \textbf{about 14--17 hours, over 2--3 days} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{Safety}
+\begin{dangerbox}
+\textbf{Lithium 18650 cells can catch fire or explode} if they are short-circuited, punctured, overheated, over-charged or over-discharged.
+\begin{itemize}[leftmargin=1.2em]
+\item Never let a metal tool, wire end, ring or watch touch both ends of a cell or the pack.
+\item Never leave a charging pack alone. Charge on a ceramic tile or metal tray, away from paper.
+\item If a cell gets hot, swells, hisses or smells sweet: do not touch it with bare hands, move it outside with pliers onto sand or concrete, and keep people away.
+\item Never solder directly on a cell for more than 3 seconds (see Stage~\ref{sec:pack}).
+\item A damaged or dented cell goes to battery recycling, not into the build.
+\end{itemize}
+\end{dangerbox}
+\begin{itemize}
+\item \textbf{Soldering iron} tip is about 350\dg C. Always put it back in its stand. Work with an open window or a fan pulling fumes away.
+\item \textbf{Safety glasses} when cutting wire or component legs (the cut-off piece flies).
+\item \textbf{Static electricity} can kill the ESP32. Touch a grounded metal object (a radiator or a metal desk frame) before you pick up the DevKit, IMU or encoder boards. Hold boards by their edges.
+\item \textbf{Motors} can jump suddenly during tests. Keep fingers, hair and cables away from moving joints. The fastest way to stop all motors: \textbf{pull out the head}. The second fastest: \textbf{unplug the battery plug}.
+\end{itemize}
+
+% =====================================================================
+\section{Workspace, tools and parts}\label{sec:prep}
+
+\subsection{Tools you need (not in the BOM; borrow from the lab)}
+\begin{checks}
+\item Soldering iron with adjustable temperature (set 330--350\dg C for electronics, 400\dg C for nickel strip) + stand + wet sponge or brass wool
+\item Solder wire 0.6--0.8 mm with flux core (leaded 60/40 is easiest) and a flux pen
+\item Digital multimeter with \textbf{continuity beep}, DC voltage and resistance modes
+\item Wire stripper for 24 AWG, flush cutter (side cutter), small pliers, tweezers
+\item Heat gun or lighter for heat-shrink; hot-glue gun; masking tape + fine marker
+\item Small flat screwdriver (for the 5 V buck trimmer) and a Phillips screwdriver set
+\item Laptop with a USB-C data cable (a \emph{data} cable, not a charge-only cable)
+\item Optional: helping hands / PCB vice, magnifier, caliper, spot welder (for the battery)
+\end{checks}
+
+\subsection{Parts check}
+Lay every part on the table and tick it. Read the label printed on each one.
+\begin{longtable}{@{}p{8mm}p{40mm}p{8mm}p{86mm}@{}}
+\toprule
+& Part & Qty & How to recognise it / what to check \\
+\midrule
+\endhead
+$\square$ & ESP32-S3 DevKit (N16R8) & 1 & Blue/black board, metal shield marked ESP32-S3-WROOM-1, \textbf{two USB-C ports} at one end (labelled \texttt{USB} and \texttt{UART} or \texttt{COM}), 22 pins on each long side. \\
+$\square$ & GY-BMI160 IMU board & 1 & Small purple/blue board, tiny chip in the middle, pins labelled \pin{VIN 3V3 GND SCL SDA CS SAO} (some boards also \pin{INT1 INT2}). \\
+$\square$ & MT6835 encoder board & 3 & Small round or square board with one chip in the centre. Pins include \pin{VCC/3V3, GND, CS/CSN, SCK/CLK, SDI/MOSI, SDO/MISO}, sometimes also \pin{A B Z}. Usually comes with a small disc magnet. \\
+$\square$ & 2805 140KV gimbal motor & 3 & Flat round motor with 3 thin wires. \\
+$\square$ & SimpleFOCMini driver & 3 & About 26 $\times$ 21 mm. Pins \pin{IN1 IN2 IN3 EN GND}, power pads \pin{VIN/VM/+} and \pin{GND/$-$}, motor outputs \pin{M1 M2 M3} (or \pin{A B C}). Write down the version printed on it: v\underline{\hspace{12mm}} \\
+$\square$ & Samsung INR18650-25R cell & 3 & Green cell. Flat end = minus ($-$), end with the raised button = plus (+). \\
+$\square$ & 3S 10 A BMS & 1 & Thin board with pads \pin{B$-$ B1 B2 B+} and \pin{P$-$} (some also \pin{P+}). \\
+$\square$ & 3S Type-C boost charger & 1 & Small board with a USB-C socket and output pads (\pin{BAT+ BAT$-$} or \pin{OUT+ OUT$-$}). \\
+$\square$ & Mini360 buck converter & 1 & Tiny green board (17 $\times$ 11 mm) with a blue trimmer (small screw), pads \pin{IN+ IN$-$ OUT+ OUT$-$}. \\
+$\square$ & Electrolytic capacitor 100--220\uF & 3 & Small cylinder. Read the voltage printed on it: \textbf{must be 16 V or higher} (25 V is best). Written value: \underline{\hspace{25mm}} \\
+$\square$ & Tactile push button & 2 & Small square button with 4 legs. \\
+$\square$ & SS12D10 slide switch & 1 & Small slide switch with 3 legs in a row. \\
+$\square$ & Resistors & see list & 10\kohm, 100\kohm, 22\kohm\ for the hub, plus one per head (Section~\ref{sec:head}). \\
+$\square$ & 2.54 mm pin headers & strips & Male (pins) and female (sockets) strips. \\
+$\square$ & 5 $\times$ 7 cm perfboard & 1 & Must have at least 24 $\times$ 18 holes. Count them. \\
+$\square$ & 24 AWG silicone wire & set & As many colours as you have (see colour code below). \\
+$\square$ & Nickel strip, 18650 insulator rings, PVC sleeve, heat-shrink, screws, 3D-printed body & & \\
+\bottomrule
+\end{longtable}
+
+\subsection{Wire colour code (use it for every wire)}
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Colour & Signal & Meaning \\
+\midrule
+\textcolor{cVBAT}{\rule{8mm}{3mm}} \textbf{Red} & VBAT & battery plus, 9--12.6 V. Dangerous for the ESP32! \\
+\textcolor{c5V}{\rule{8mm}{3mm}} \textbf{Orange} & 5V & buck output to the DevKit (only 1 wire). No orange? Use red + tape flag ``5V''. \\
+\textcolor{c3V3}{\rule{8mm}{3mm}} \textbf{Yellow} & 3V3 & 3.3 V supply for sensors \\
+\textcolor{cGND}{\rule{8mm}{3mm}} \textbf{Black} & GND & ground / minus. Every black wire is the same net. \\
+\textcolor{cSPI}{\rule{8mm}{3mm}} \textbf{Green} & SCK, MOSI, MISO & sensor data bus \\
+\textcolor{cCS}{\rule{8mm}{3mm}} \textbf{White/grey} & CS & ``chip select'' -- one per sensor \\
+\textcolor{cDRV}{\rule{8mm}{3mm}} \textbf{Blue} & IN1, IN2, IN3, EN & motor driver signals \\
+\textcolor{cOTH}{\rule{8mm}{3mm}} \textbf{Any other} & buttons, head ID, battery sense & \\
+\bottomrule
+\end{tabularx}
+\end{center}
+If you do not have enough colours, the rule is: \textbf{red is only ever battery plus, black is only ever ground}, and every other wire carries a tape flag on both ends.
+
+% =====================================================================
+\section{Basic skills (read even if you think you know them)}
+
+\subsection{Multimeter}
+\begin{itemize}
+\item \textbf{Continuity (beep)} mode, symbol $\cdot)))$: touch the two probes to two points. Beep = they are connected. No beep = not connected. Use this to check every wire after you solder it: probe both ends.
+\item \textbf{DC volts} mode, \textbf{V} with a straight line: black probe on ground ($-$), red probe on the point you measure. A minus sign on the display means the probes are swapped.
+\item \textbf{Resistance} mode, $\Omega$: only measure resistance with the battery \textbf{unplugged}.
+\item Always put the red probe back into the \textbf{V$\Omega$} socket, never leave it in the \textbf{A} socket (that shorts whatever you measure next).
+\end{itemize}
+
+\subsection{Polarity: which side is plus}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\small]
+  % capacitor
+  \draw[fill=blue!25,thick] (0,0) rectangle (1.4,2.2);
+  \fill[gray!70] (1.0,0) rectangle (1.4,2.2);
+  \foreach \y in {0.4,0.9,1.4,1.9} \node[white,font=\bfseries] at (1.2,\y) {$-$};
+  \draw[thick] (0.35,0) -- (0.35,-1.6); \draw[thick] (1.05,0) -- (1.05,-1.0);
+  \node at (0.35,-1.9) {+ long}; \node at (1.2,-1.3) {$-$ short};
+  \node[align=center] at (0.7,2.8) {Electrolytic capacitor};
+  \node[align=left,font=\scriptsize,anchor=west] at (1.7,1.1) {stripe with $-$ signs\\= minus leg};
+  % 18650
+  \begin{scope}[xshift=5.2cm]
+  \draw[fill=green!45!black,thick] (0,0.3) rectangle (3.2,1.7);
+  \draw[fill=gray!40,thick] (3.2,0.75) rectangle (3.45,1.25);
+  \node[white] at (1.6,1) {INR18650-25R};
+  \node at (-0.4,1) {$-$}; \node at (3.75,1) {+};
+  \node[align=center,font=\scriptsize] at (1.6,-0.25) {flat end = minus \quad button end = plus};
+  \node at (1.6,2.8) {18650 cell};
+  \end{scope}
+  % tact
+  \begin{scope}[xshift=11.5cm]
+  \draw[thick,fill=gray!20] (0,0) rectangle (1.8,1.8); \draw[thick,fill=gray!50] (0.9,0.9) circle (0.45);
+  \foreach \p in {(0,0.25),(0,1.55),(1.8,0.25),(1.8,1.55)}{\fill \p circle (0.09);}
+  \draw[red,very thick] (0,1.55) circle (0.2); \draw[red,very thick] (1.8,0.25) circle (0.2);
+  \draw[red,dashed] (0,1.55) -- (1.8,0.25);
+  \node[align=center] at (0.9,2.8) {Push button};
+  \node[align=center,font=\scriptsize] at (0.9,-0.55) {use 2 \textbf{diagonal} legs};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+\item \textbf{Electrolytic capacitor}: the \textbf{longer leg is plus (+)}, the \textbf{shorter leg is minus ($-$)}. The side with the light stripe and the ``$-$'' signs is minus. After you cut the legs they are the same length, so \textbf{always look at the stripe}. A capacitor in backwards will get hot and can burst.
+\item \textbf{18650 cell}: \textbf{flat end is minus}, \textbf{end with the raised button is plus}. The metal can of the cell is minus too, which is why the insulator ring on the plus end is important.
+\item \textbf{Push button}: it has 4 legs but only 2 switches. Legs on the \textbf{diagonal} (opposite corners) are \emph{always} on different sides of the switch, whichever way the button is turned. Check with continuity: no beep, press the button, beep.
+\item \textbf{Resistors} have no polarity: either way round is fine.
+\end{itemize}
+
+\subsection{Resistors: read the colour, then always measure}
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Value & Colour bands (4-band, 5\,\%) & Used for \\
+\midrule
+10\kohm & brown -- black -- orange -- gold & R1 head-ID pull-up; toothbrush head \\
+100\kohm & brown -- black -- yellow -- gold & R2 battery sense (top) \\
+22\kohm & red -- red -- orange -- gold & R3 battery sense (bottom); pen head \\
+\bottomrule
+\end{tabular}
+\end{center}
+Colours are easy to misread. \textbf{Measure every resistor with the multimeter before you solder it} (resistance mode, the reading should be within 5\,\% of the value).
+
+\subsection{Soldering in 6 steps}
+\begin{steps}
+\item Clean the tip on the sponge, add a tiny bit of fresh solder to the tip (``tinning'').
+\item Put the tip so it touches \emph{both} the pad and the leg/wire at the same time. Wait 1--2 s.
+\item Feed solder into the joint (not onto the tip). Stop when the joint is shiny and cone-shaped (like a small volcano).
+\item Remove the solder, then the iron. Do not move the parts for 3 s.
+\item A good joint is shiny and smooth. A ball sitting on top, or a grey dull joint = bad: reheat with a little flux.
+\item Look at the gap to the \emph{neighbouring} holes. Solder touching a neighbour (a ``bridge'') is a short circuit. Remove it with the iron and a flux pen (or solder wick).
+\end{steps}
+\textbf{Wire preparation:} strip 3 mm of insulation, twist the strands tight, tin the end (melt a little solder into the strands). Slide heat-shrink onto the wire \emph{before} you solder a joint that hangs in the air, then shrink it over the joint.
+
+% =====================================================================
+\section{What we are building (overview)}
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize,
+  box/.style={draw,thick,rounded corners=2pt,align=center,minimum height=8mm,fill=white},
+  pw/.style={-{Latex},very thick},sg/.style={-{Latex},thick}]
+  \node[box,fill=green!10] (cells) at (0,0) {3$\times$ 18650\\(3S pack)};
+  \node[box] (bms) at (2.6,0) {3S BMS\\10 A};
+  \node[box] (chg) at (2.6,-1.6) {USB-C\\charger};
+  \node[box,fill=yellow!20] (plug) at (5.1,0) {battery plug\\(keyed)};
+  \node[box,fill=red!8] (vbat) at (7.6,0) {VBAT bus\\(perfboard)};
+  \node[box] (sw) at (7.6,-1.6) {slide\\switch};
+  \node[box] (buck) at (7.6,-3.1) {Mini360\\5.0 V};
+  \node[box,fill=blue!8,minimum width=26mm,minimum height=18mm] (esp) at (11.4,-3.1) {ESP32-S3\\DevKit\\(on hub sockets)};
+  \node[box] (drv) at (11.4,0.4) {3$\times$ SimpleFOCMini\\+ 220\uF\ cap each};
+  \node[box] (mot) at (15.0,0.4) {3$\times$ 2805\\motor};
+  \node[box] (enc) at (15.0,-1.6) {3$\times$ MT6835\\encoder};
+  \node[box] (imu) at (15.0,-3.1) {BMI160\\IMU};
+  \node[box] (ui) at (15.0,-4.6) {buttons A, B\\head connector};
+  \node[box] (div) at (7.6,-4.6) {battery sense\\100k / 22k};
+  \draw[pw,cVBAT] (cells) -- (bms); \draw[pw,cVBAT] (bms) -- (plug); \draw[pw,cVBAT] (plug) -- (vbat);
+  \draw[pw,cVBAT] (chg) -- (bms);
+  \draw[pw,cVBAT] (vbat) -- (drv); \draw[pw,cVBAT] (vbat) -- (sw); \draw[pw,cVBAT] (sw) -- (buck);
+  \draw[pw,c5V] (buck) -- node[above]{5V} (esp);
+  \draw[pw,cVBAT] (drv) -- node[above]{3 phases} (mot);
+  \draw[sg,cDRV] (esp.north) -- node[right]{IN1-3, EN} (drv.south);
+  \draw[sg,cSPI] (esp.east) ++(0,0.3) -- (enc.west);
+  \draw[sg,cSPI] (esp.east) -- (imu.west);
+  \draw[sg,cOTH] (ui.west) -- (esp.east |- ui.west) ;
+  \draw[sg,cOTH] (vbat.south west) .. controls (6.4,-2.5) and (6.4,-4.0) .. (div.west);
+  \draw[sg,cOTH] (div.east) -- (esp.south west);
+  \draw[dashed,gray] (mot) -- (enc);
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+\item The \textbf{battery} (3 cells in series, 9.0--12.6 V) feeds the \textbf{motor drivers directly} through the BMS (protection board).
+\item The \textbf{slide switch} only switches the small \textbf{5 V buck converter} that powers the ESP32. (The switch is too weak for motor current. With the ESP32 off, the drivers are disabled and draw almost nothing.)
+\item The \textbf{ESP32} reads the \textbf{IMU} (handle shaking) and the 3 \textbf{encoders} (joint angles) over one shared data bus (SPI), and tells the 3 \textbf{drivers} how to move the 3 \textbf{motors}.
+\item The \textbf{head} (spoon, cup, comb\ldots) has a resistor inside. The ESP32 measures it to know which head is attached. No head = motors off.
+\item Instead of a custom PCB we use a \textbf{perfboard ``hub''}: the DevKit plugs into two socket strips on it, and every other part connects to the hub with wires.
+\end{itemize}
+
+\subsection{Which motor is which (never mix them up)}
+\begin{center}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Joint & Movement & Driver (ESP32 pins) & Encoder CS & Where \\
+\midrule
+\textbf{1} & roll (twist along the handle) & Driver 1 (IO4, IO5, IO6, IO7) & IO14 & nearest the grip \\
+\textbf{2} & pitch (nod up/down) & Driver 2 (IO15, IO16, IO17, IO18) & IO21 & middle \\
+\textbf{3} & head bend / yaw & Driver 3 (IO39, IO40, IO41, IO42) & IO47 & nearest the head \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Encoder 1 must sit on motor 1, encoder 2 on motor 2, encoder 3 on motor 3.} If an encoder is on the wrong motor, that joint shakes violently. Put a tape label ``1'', ``2'', ``3'' on each motor, driver and encoder \emph{now}, before you do anything else.
+
+% =====================================================================
+\section{Stage 1 -- Install software and flash the bare DevKit}\label{sec:flash}
+Do this first, with \textbf{nothing} connected to the DevKit, so we know the DevKit works before we solder anything.
+
+\subsection{Install (one time per computer)}
+\begin{steps}
+\item Install \textbf{Visual Studio Code} from \texttt{code.visualstudio.com}.
+\item In VS Code: Extensions (left bar, four squares) $\rightarrow$ search \textbf{PlatformIO IDE} $\rightarrow$ Install. Wait until it says it is ready (first time 5--15 min, needs about 2 GB of disk).
+\item Get the project folder \texttt{mpsParkinsons} from the software lead (zip or Git). File $\rightarrow$ Open Folder $\rightarrow$ select it.
+\item Wait until PlatformIO has finished ``Installing/configuring project'' (bottom status bar). The first time it downloads the ESP32 tools: 10--20 min.
+\end{steps}
+
+\subsection{Flash}
+\begin{steps}
+\item Touch grounded metal (static). Plug the USB-C cable into the DevKit port labelled \textbf{USB} (not \texttt{UART}/\texttt{COM}) and into the laptop.
+\item In VS Code, bottom bar: click the \textbf{right arrow} (``PlatformIO: Upload''). It compiles (2--5 min the first time) and uploads.
+\item It must end with \texttt{[SUCCESS]}.
+\item If upload fails with ``no serial port'' or ``failed to connect'': hold the \textbf{BOOT} button on the DevKit, press and release \textbf{RST}, release BOOT, click Upload again. Afterwards press RST once.
+\item Click the \textbf{plug icon} in the bottom bar (``Serial Monitor''). You will see text.
+\end{steps}
+
+\begin{testbox}{1 -- bare DevKit}
+\begin{checks}
+\item The Serial Monitor shows the line \texttt{\# MPS Parkinsons boot} (press \textbf{RST} on the DevKit to see it again).
+\item It also shows \texttt{\# BMI160 not found} -- \textbf{this is correct now}, the IMU is not connected yet.
+\item Then many lines of numbers start scrolling (about 100 per second). That is telemetry; this is correct.
+\item The small RGB LED on the DevKit: \textbf{white} for about 2 s, then \textbf{blinking blue} for about 2 s, then \textbf{orange} (steady). Orange = ``battery low'', which is correct because there is no battery yet.
+\end{checks}
+If the LED never lights at all but the text is fine: your DevKit is a v1.1 board (LED on IO38). Tell the software lead to change \texttt{RGB\_LED} in \texttt{Pins.h} from 48 to 38 and flash again.
+\end{testbox}
+
+\subsection{Check the DevKit pin names}
+Hold the DevKit with the USB ports on the \textbf{left} and the components facing you. Read the tiny labels printed next to the pins:
+\begin{checks}
+\item The \textbf{top} row (J1), reading from the \textbf{right} end to the left: \texttt{3V3, 3V3, RST, 4, 5, 6, 7, 15, 16, 17, 18, 8, 3, 46, 9, 10, 11, 12, 13, 14, 5V, G}.
+\item The \textbf{bottom} row (J3), reading from the \textbf{right} end to the left: \texttt{G, TX, RX, 1, 2, 42, 41, 40, 39, 38, 37, 36, 35, 0, 45, 48, 47, 21, 20, 19, G, G}.
+\end{checks}
+\begin{stopbox}
+If your DevKit's labels are in a different order, or it does not have 22 pins per side, \textbf{stop}. The hole map in this manual will be wrong for your board. Give the software lead a photo of both sides of the DevKit.
+\end{stopbox}
+
+% =====================================================================
+\section{Stage 2 -- Build the battery pack}\label{sec:pack}
+\begin{dangerbox}
+This is the most dangerous stage. Work slowly, on a clear table, with no loose metal around. Keep the cells in their box until you need them.
+\end{dangerbox}
+
+\subsection{Check the cells}
+\begin{steps}
+\item Multimeter on DC volts. Measure each cell: red probe on the button (+), black on the flat end ($-$).
+\item Write it down: cell A \underline{\hspace{12mm}} V \quad cell B \underline{\hspace{12mm}} V \quad cell C \underline{\hspace{12mm}} V
+\item \textbf{All three must be between 3.0 and 4.2 V}, and \textbf{no two may differ by more than 0.1 V}. If not: stop, ask the lab lead to charge the low cell on a single-cell charger first. Cells at different voltages must never be put in series.
+\item Check each cell's wrapper for tears or dents. Put a paper \textbf{insulator ring} on the plus (button) end of every cell.
+\end{steps}
+
+\subsection{Arrange and connect the cells}
+The cells sit \textbf{side by side}, with the middle cell flipped:
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize]
+  \foreach \x/\n/\tp/\bt in {0/A/+/$-$,2/B/$-$/+,4/C/+/$-$}{
+    \draw[fill=green!45!black,thick] (\x,0) rectangle (\x+1.2,4);
+    \node[white,font=\bfseries\small] at (\x+0.6,2) {\n};
+    \node[white,font=\bfseries\large] at (\x+0.6,3.6) {\tp};
+    \node[white,font=\bfseries\large] at (\x+0.6,0.4) {\bt};
+  }
+  % top strip A+ to B-
+  \draw[gray!70,line width=5pt] (0.3,4.15) -- (2.9,4.15);
+  \node[above] at (1.6,4.3) {nickel strip (top): A+ to B$-$};
+  % bottom strip B+ to C-
+  \draw[gray!70,line width=5pt] (2.3,-0.15) -- (4.9,-0.15);
+  \node[below] at (3.6,-0.35) {nickel strip (bottom): B+ to C$-$};
+  % BMS
+  \draw[thick,fill=blue!10] (7.5,0.5) rectangle (10.5,3.5);
+  \node at (9,3.75) {3S BMS};
+  \foreach \y/\l in {3.0/B+,2.4/B2,1.8/B1,1.2/B$-$}{\fill (7.5,\y) circle (0.08); \node[anchor=west] at (7.6,\y) {\l};}
+  \foreach \y/\l in {2.4/P+ (if present),1.2/P$-$}{\fill (10.5,\y) circle (0.08); \node[anchor=east] at (10.4,\y) {\l};}
+  \draw[cVBAT,thick] (4.6,4.0) .. controls (5.5,4.5) and (6.5,3.0) .. (7.5,3.0);   % C+ -> B+
+  \draw[c3V3!70!black,thick] (3.6,-0.15) .. controls (5.5,-0.6) and (6.5,2.4) .. (7.5,2.4); % B+C- -> B2
+  \draw[cOTH,thick] (1.6,4.15) .. controls (2.0,5.2) and (6.8,4.6) .. (7.5,1.8); % A+B- -> B1
+  \draw[cGND,thick] (0.6,0) .. controls (0.6,-1.3) and (6.6,-1.2) .. (7.5,1.2); % A- -> B-
+  \node[anchor=west,align=left] at (10.9,2.4) {to battery plug\\(red, +)};
+  \node[anchor=west,align=left] at (10.9,1.2) {to battery plug\\(black, $-$)};
+\end{tikzpicture}
+\end{center}
+\begin{steps}
+\item Place cell \textbf{A} with plus up, cell \textbf{B} with \textbf{minus up}, cell \textbf{C} with plus up. Hold them together with tape (not too tight).
+\item \textbf{Top}: one nickel strip from \textbf{A+} to \textbf{B$-$}. \textbf{Bottom}: one nickel strip from \textbf{B+} to \textbf{C$-$}. Nothing connects to A$-$ and C+ yet.
+\item Best: spot-weld the strips (ask the lab). If you must solder: rough up the cell end with sandpaper, flux, iron at 400\dg C with a big tip, \textbf{max 3 seconds per joint}, then let the cell cool for 1 minute before the next joint on the same cell.
+\item Measure with DC volts, black probe on \textbf{A$-$}:
+\begin{itemize}
+\item on the top strip (A+/B$-$): \underline{\hspace{12mm}} V \quad (expect about 3.6--4.2)
+\item on the bottom strip (B+/C$-$): \underline{\hspace{12mm}} V \quad (expect about 7.2--8.4)
+\item on C+: \underline{\hspace{12mm}} V \quad (expect about 10.8--12.6)
+\end{itemize}
+If any reading is near 0 or does not go up in these steps: a cell is the wrong way round. Stop and fix it.
+\end{steps}
+
+\subsection{Connect the BMS}
+Use 24 AWG wire. For the two main battery wires (B$-$ and B+ / P$-$ and P+) use \textbf{two wires twisted together} to carry more current.
+\begin{steps}
+\item Connect in \textbf{this order} (the BMS manufacturers require lowest first):
+\begin{enumerate}[label=\alph*)]
+\item \textbf{B$-$} (black) $\rightarrow$ cell A minus (A$-$)
+\item \textbf{B1} $\rightarrow$ top strip (A+/B$-$)
+\item \textbf{B2} $\rightarrow$ bottom strip (B+/C$-$)
+\item \textbf{B+} (red) $\rightarrow$ cell C plus (C+)
+\end{enumerate}
+\item Solder a red output wire to \textbf{P+} (if your BMS has no P+ pad, the output plus is \textbf{B+}: solder it there) and a black output wire to \textbf{P$-$}. Length about 10 cm. Label them ``BATT+'' and ``BATT$-$''. Tape the bare ends separately so they can never touch.
+\item Stick the BMS flat on the pack with tape, slide the pack into the PVC sleeve and shrink it gently with the heat gun (keep moving, do not overheat the cells).
+\end{steps}
+
+\begin{testbox}{2 -- battery pack}
+\begin{checks}
+\item DC volts between the output wires (red probe BATT+, black probe BATT$-$): \underline{\hspace{14mm}} V. Expect 10.8--12.6 V.
+\item If it reads 0 V: some BMS boards stay ``asleep'' until the charger is connected once. Do Stage~\ref{sec:charger} first, then measure again.
+\item Nothing is warm. No smell.
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 3 -- Charger and the battery plug}\label{sec:charger}
+
+\subsection{Charger}
+\begin{steps}
+\item Before connecting it to the pack: plug a USB-C power supply into the charger and measure its output pads with DC volts: \underline{\hspace{14mm}} V. Expect \textbf{12.4--12.7 V}. If it is higher than 12.7 V: stop, do not connect it.
+\item Unplug the USB-C supply. Solder the charger output \textbf{+} to the BMS \textbf{P+} (or B+ if no P+) and charger output \textbf{$-$} to the BMS \textbf{P$-$}. Red to plus, black to minus. Check twice.
+\end{steps}
+
+\subsection{Keyed battery plug (stops you from ever plugging it in backwards)}
+A reversed battery destroys every module at once. We make a plug that only fits one way.
+\begin{steps}
+\item Cut a \textbf{4-pin male} header strip and a \textbf{4-pin female} header strip.
+\item On the \textbf{male} strip pull out pin \textbf{3} with pliers (positions 1, 2, 4 keep their pins).
+\item On the \textbf{female} strip, push a cut-off pin into socket \textbf{3} and fix it with a drop of super glue, so socket 3 is \textbf{blocked}.
+\item Battery side gets the \textbf{female} strip (its contacts are hidden, so the live battery cannot short on the table): sockets \textbf{1 and 2 = BATT+} (red, solder both), socket \textbf{4 = BATT$-$} (black).
+\item Device side gets the \textbf{male} strip: pins \textbf{1 and 2 = VBAT} (red wire to the hub, solder both pins together), pin \textbf{4 = GND} (black wire to the hub). Wire length about 8 cm.
+\item Heat-shrink every joint. Paint a red dot with a marker on the pin-1 end of both halves.
+\end{steps}
+
+\begin{testbox}{3 -- charger and plug}
+\begin{checks}
+\item Plug USB-C into the charger: its LED shows ``charging'' (often red), later ``full'' (often green or blue). Battery voltage rises over time.
+\item Try to plug the plug in the wrong way round: \textbf{it must not go in}.
+\item Plugged in the right way: male pin 1 to pin 4 measures the battery voltage (10.8--12.6 V), with plus on pin 1.
+\item Unplug the battery plug again.
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 4 -- Set the 5 V buck converter and the power switch}\label{sec:buck}
+\begin{stopbox}
+The Mini360 often comes from the factory set to a random voltage, sometimes more than 10 V. Connected to the DevKit like that, it \textbf{instantly kills the ESP32}. Set it to 5.0 V \textbf{before} it is ever connected to the DevKit.
+\end{stopbox}
+\subsection{Slide switch}
+The SS12D10 has 3 legs in a row. The \textbf{middle leg} is common; it connects to the left leg in one position and to the right leg in the other.
+\begin{steps}
+\item With continuity mode, find which outer leg connects to the middle leg when the slider is towards it. Mark the slider position you want as ``ON''.
+\item Solder a \textbf{red} wire (15 cm, label ``SW IN'') to the \textbf{middle} leg. It will go to the hub, hole \hole{18}{24}.
+\item Solder a \textbf{red} wire (label ``SW OUT'') to the outer leg that is connected in the ON position. Leave the third leg empty.
+\end{steps}
+\subsection{Mini360}
+\begin{steps}
+\item Solder \textbf{SW OUT} to Mini360 \pin{IN+}. Solder a \textbf{black} wire (label ``BUCK IN$-$'', 15 cm) to \pin{IN$-$}.
+\item Solder an \textbf{orange} wire (label ``5V'') to \pin{OUT+} and a \textbf{black} wire (label ``BUCK OUT$-$'') to \pin{OUT$-$}. Leave the other ends free and taped.
+\item Temporary test set-up: connect the SW IN wire and BUCK IN$-$ to the battery plug (VBAT and GND) with crocodile clips. Plug in the battery. Switch ON.
+\item Multimeter on DC volts, on \pin{OUT+} (red probe) and \pin{OUT$-$} (black probe).
+\item With the small screwdriver turn the trimmer \textbf{a quarter turn at a time} and watch the meter. If the voltage goes up, turn the other way. It may need many turns before it starts to change.
+\item Stop at \textbf{5.0 V} (anything 4.95--5.10 V is fine). Measured: \underline{\hspace{14mm}} V.
+\item Switch OFF and on again: the value must come back to the same number.
+\item Put one drop of nail polish or glue on the trimmer screw so it cannot move. Unplug the battery, remove the clips.
+\end{steps}
+\begin{testbox}{4 -- 5 V supply}
+\begin{checks}
+\item Switch ON: Mini360 output 4.95--5.10 V. Switch OFF: output 0 V.
+\item The trimmer is glued.
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 5 -- Build the perfboard hub}\label{sec:hub}
+This is the centre of the device. Take your time. Follow the two drawings and the hole table. Everything you solder in this stage stays on the board; the modules are connected in later stages.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[x=0.6cm,y=0.6cm]
+  \perfboard{west}
+  \node[font=\sffamily\bfseries] at (12.5,-20) {TOP VIEW (component side). Dashed lines = wires that run on the bottom side.};
+\end{tikzpicture}
+\caption{Hub, top view. Column 1 on the left, row 1 at the top. J1 and J3 are the 22-pin female sockets for the DevKit.}
+\label{fig:pbtop}
+\vspace{6mm}
+\begin{tikzpicture}[x=-0.6cm,y=0.6cm]
+  \perfboard{east}
+  \node[font=\sffamily\bfseries] at (12.5,-20) {BOTTOM VIEW (solder side) -- mirrored! Column 1 is on the RIGHT.};
+\end{tikzpicture}
+\caption{Hub, bottom view, as you see it when you turn the board over to solder.}
+\label{fig:pbbottom}
+\end{figure}
+
+\subsection{Sockets for the DevKit}
+\begin{steps}
+\item Cut two \textbf{22-way female} socket strips. (If your strips are 40-way: cutting destroys one socket, so cut through socket 23 with the flush cutter and file the end smooth.)
+\item Plug both strips onto the DevKit's pins. Put the DevKit with its strips onto the board, \textbf{USB end on the left (column 1 side)}, so that:
+\begin{itemize}
+\item J1 (the strip on the pins labelled 3V3 \ldots 5V, G) sits in \textbf{row 1, columns 2 to 23}; the pin labelled \texttt{G} next to \texttt{5V} is at \hole{1}{2}, and the first \texttt{3V3} is at \hole{1}{23}.
+\item J3 (the strip on the pins labelled G, TX, RX \ldots) sits in \textbf{row 11, columns 2 to 23}.
+\end{itemize}
+\item If J3 does not land exactly in row 11 (because your DevKit is narrower or wider), use whatever row it lands in and write it here: J3 row = \underline{\hspace{10mm}}. Everything else in this manual stays the same; only the row number of J3 changes.
+\item Turn it over (DevKit still plugged in, it keeps the strips straight). Solder only the 4 corner pins of each strip. Check that the strips sit flat. Then solder all 44 pins.
+\item Pull the DevKit out again and put it back in its anti-static bag. It stays out until Stage~\ref{sec:firstpower}.
+\end{steps}
+
+\subsection{Make the buses}
+A \emph{bus} is one bare wire soldered along a row on the \textbf{bottom} side, so that every hole in that part of the row is the same signal. Make bus wire by stripping a long piece of 24 AWG wire completely, twisting the strands tight and tinning the whole length so it is stiff and straight.
+\begin{center}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Row & Bus & From column & To column & Colour in drawing \\
+\midrule
+13 & SCK (data clock) & 1 & 12 & green \\
+14 & MOSI (data out) & 1 & 12 & green \\
+15 & MISO (data in) & 1 & 12 & green \\
+16 & 3V3 & 1 & 24 & yellow \\
+17 & GND & 1 & \textbf{19 (cut it after C19!)} & black \\
+18 & VBAT & \textbf{13} & 24 & red \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{steps}
+\item Lay each bus wire on the \textbf{bottom} side along its row, exactly over the holes from the first to the last column in the table. Cut it to length.
+\item Solder it to every hole in its range (each copper ring). Pull gently: it must not move.
+\item \textbf{Row 17 (GND) must stop at C19}, and \textbf{row 18 (VBAT) must start at C13}. Holes \hole{17}{20}, \hole{17}{21}, \hole{17}{22} and \hole{18}{1}--\hole{18}{12} are \emph{not} on a bus.
+\item Rows 13, 14, 15 must stop at C12. \hole{15}{21}--\hole{15}{23} are \emph{not} on the MISO bus.
+\end{steps}
+
+\begin{testbox}{5a -- no shorts between buses}
+Continuity mode. Probe each pair below. \textbf{Every pair must stay silent} (no beep):
+\begin{checks}
+\item row 13 / row 14 \quad $\square$ row 14 / row 15 \quad $\square$ row 15 / row 16 \quad $\square$ row 16 / row 17 \quad $\square$ row 17 / row 18
+\item row 13, 14, 15, 16, 18 each against row 17 (GND)
+\end{checks}
+And each bus must beep from its first hole to its last hole. If something beeps that should not: look for a solder bridge between rows with a magnifier.
+\end{testbox}
+
+\subsection{Resistors and solder bridges}
+Measure each resistor before you fit it. All three \textbf{stand upright} (bend one leg down alongside the body, like a hairpin) except R3, which lies flat.
+\begin{steps}
+\item \textbf{R1 = 10\kohm} (brown-black-orange), standing: legs in \hole{16}{23} (on the 3V3 bus) and \hole{15}{23}.
+\item \textbf{R2 = 100\kohm} (brown-black-yellow), standing: legs in \hole{18}{21} (on the VBAT bus) and \hole{17}{21}.
+\item \textbf{R3 = 22\kohm} (red-red-orange), flat: legs in \hole{17}{19} (end of the GND bus) and \hole{17}{20}.
+\item Solder all legs on the bottom and cut the leftover leg length.
+\item \textbf{Bridge A (head ID node)}: on the bottom, connect \hole{15}{21}, \hole{15}{22} and \hole{15}{23} with a short piece of bare wire (use a cut-off resistor leg), soldered at all three.
+\item \textbf{Bridge B (battery sense node)}: on the bottom, connect \hole{17}{20}, \hole{17}{21} and \hole{17}{22} the same way. \textbf{It must not touch \hole{17}{19}} (that is GND).
+\end{steps}
+
+\subsection{Link wires from the DevKit sockets to the buses (bottom side)}
+These short wires run on the bottom side. Each one is soldered onto the \textbf{leg of a socket pin} at one end (add the wire to the existing solder joint) and into a bus hole at the other end. Use insulated wire, cut to length so it lies flat.
+\begin{center}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Wire & From (socket leg) & DevKit pin & To & Colour \\
+\midrule
+\w{L1} & \hole{1}{6} (J1 pin 18) & IO12 = SCK & \hole{13}{6} (SCK bus) & green \\
+\w{L2} & \hole{1}{7} (J1 pin 17) & IO11 = MOSI & \hole{14}{7} (MOSI bus) & green \\
+\w{L3} & \hole{1}{5} (J1 pin 19) & IO13 = MISO & \hole{15}{5} (MISO bus) & green \\
+\w{L4} & \hole{1}{23} (J1 pin 1) & 3V3 & \hole{16}{24} (3V3 bus) & yellow \\
+\w{L5} & \hole{11}{2} (J3 pin 22) & GND & \hole{17}{1} (GND bus) & black \\
+\w{L6} & \hole{1}{2} (J1 pin 22) & GND & \hole{11}{3} (J3 pin 21 leg) & black \\
+\w{L7} & \hole{11}{20} (J3 pin 4) & IO1 = head ID & \hole{15}{21} (bridge A) & other \\
+\w{L8} & \hole{11}{19} (J3 pin 5) & IO2 = battery sense & \hole{17}{22} (bridge B) & other \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{testbox}{5b -- hub before power}
+DevKit \textbf{not} plugged in. Continuity mode unless stated.
+\begin{checks}
+\item \hole{1}{6} beeps to \hole{13}{1}; \hole{1}{7} beeps to \hole{14}{1}; \hole{1}{5} beeps to \hole{15}{1}.
+\item \hole{1}{23} beeps to \hole{16}{1}. \hole{1}{2} and \hole{11}{2} and \hole{11}{3} beep to \hole{17}{1}.
+\item \hole{11}{20} beeps to \hole{15}{22}. \hole{11}{19} beeps to \hole{17}{22}.
+\item Resistance mode: \hole{16}{1} to \hole{15}{22} = about 10\kohm. \hole{18}{24} to \hole{17}{22} = about 100\kohm. \hole{17}{22} to \hole{17}{1} = about 22\kohm.
+\item Resistance mode: row 18 (VBAT) to row 17 (GND) = about 122\kohm\ (the two divider resistors in series). Anything below 1\kohm\ = short circuit: find it.
+\item No beep between any socket pin and its neighbour (spot-check 10 pairs along J1 and J3).
+\end{checks}
+\end{testbox}
+
+\subsection{The complete hole table}
+Every hole that is used, in one list. Use it to double-check the finished hub, and later as the reference for where every module wire goes.
+\begin{center}
+\small
+\begin{longtable}{@{}lll@{}}
+\toprule
+Hole & What goes there & Signal \\
+\midrule
+\endhead
+\hole{1}{2}--\hole{1}{23} & J1 socket (pin 22 at C2 \ldots pin 1 at C23) & DevKit \\
+\hole{11}{2}--\hole{11}{23} & J3 socket (pin 22 at C2 \ldots pin 1 at C23) & DevKit \\
+\hole{13}{1}--\hole{13}{12} & SCK bus & IO12 \\
+\hole{14}{1}--\hole{14}{12} & MOSI bus & IO11 \\
+\hole{15}{1}--\hole{15}{12} & MISO bus & IO13 \\
+\hole{16}{1}--\hole{16}{24} & 3V3 bus & 3V3 \\
+\hole{17}{1}--\hole{17}{19} & GND bus & GND \\
+\hole{18}{13}--\hole{18}{24} & VBAT bus & battery + \\
+\midrule
+column 2, rows 13--17 & IMU: SCL, SDA, SAO, VIN, GND & Stage \ref{sec:imu} \\
+column 4, rows 13--17 & Encoder 1: SCK, MOSI, MISO, 3V3, GND & Stage \ref{sec:enc} \\
+column 9, rows 13--17 & Encoder 2: SCK, MOSI, MISO, 3V3, GND & Stage \ref{sec:enc} \\
+column 11, rows 13--17 & Encoder 3: SCK, MOSI, MISO, 3V3, GND & Stage \ref{sec:enc} \\
+\hole{17}{3} & Button A, ground leg & GND \\
+\hole{17}{5} & Head connector pin 1 & GND \\
+\hole{17}{6} & Head connector pin 3 & GND \\
+\hole{17}{7} & Button B, ground leg & GND \\
+\hole{17}{8} & Mini360 OUT$-$ & GND \\
+\hole{17}{10} & Mini360 IN$-$ & GND \\
+\hole{17}{12} & Battery plug pin 4 (black) & GND \\
+\hole{17}{13}, \hole{18}{13} & Driver 1 power: GND, VIN & GND, VBAT \\
+\hole{17}{14} & Driver 1 header GND & GND \\
+\hole{17}{15}, \hole{18}{15} & Driver 2 power: GND, VIN & GND, VBAT \\
+\hole{17}{16} & Driver 2 header GND & GND \\
+\hole{17}{17}, \hole{18}{17} & Driver 3 power: GND, VIN & GND, VBAT \\
+\hole{17}{18} & Driver 3 header GND & GND \\
+\hole{17}{19}, \hole{17}{20} & R3 22\kohm & \\
+\hole{17}{21}, \hole{18}{21} & R2 100\kohm & \\
+\hole{17}{20}--\hole{17}{22} & Bridge B (battery sense node) + wire L8 at C22 & IO2 \\
+\hole{15}{21}--\hole{15}{23} & Bridge A (head ID node), L7 at C21, head pin 2 at C22 & IO1 \\
+\hole{15}{23}, \hole{16}{23} & R1 10\kohm & \\
+\hole{18}{23} & Battery plug pins 1+2 (red) & VBAT \\
+\hole{18}{24} & Slide switch middle leg (red ``SW IN'') & VBAT \\
+\hole{16}{24} & Link L4 from 3V3 & 3V3 \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\subsection{Wires that go straight onto DevKit socket legs}
+Signals that belong to only one module are soldered directly onto the socket leg on the bottom side (like the link wires). You will solder them in the module stages; this table is the reference.
+\begin{center}
+\small
+\begin{longtable}{@{}llll@{}}
+\toprule
+Socket leg & DevKit pin & Goes to & Colour \\
+\midrule
+\endhead
+\hole{1}{20} (J1-4) & IO4 & Driver 1 \pin{IN1} & blue \\
+\hole{1}{19} (J1-5) & IO5 & Driver 1 \pin{IN2} & blue \\
+\hole{1}{18} (J1-6) & IO6 & Driver 1 \pin{IN3} & blue \\
+\hole{1}{17} (J1-7) & IO7 & Driver 1 \pin{EN} & blue \\
+\hole{1}{16} (J1-8) & IO15 & Driver 2 \pin{IN1} & blue \\
+\hole{1}{15} (J1-9) & IO16 & Driver 2 \pin{IN2} & blue \\
+\hole{1}{14} (J1-10) & IO17 & Driver 2 \pin{IN3} & blue \\
+\hole{1}{13} (J1-11) & IO18 & Driver 2 \pin{EN} & blue \\
+\hole{11}{15} (J3-9) & IO39 & Driver 3 \pin{IN1} & blue \\
+\hole{11}{16} (J3-8) & IO40 & Driver 3 \pin{IN2} & blue \\
+\hole{11}{17} (J3-7) & IO41 & Driver 3 \pin{IN3} & blue \\
+\hole{11}{18} (J3-6) & IO42 & Driver 3 \pin{EN} & blue \\
+\hole{1}{12} (J1-12) & IO8 & Button A & other \\
+\hole{1}{9} (J1-15) & IO9 & Button B & other \\
+\hole{1}{8} (J1-16) & IO10 & IMU \pin{CS} & white \\
+\hole{1}{4} (J1-20) & IO14 & Encoder 1 \pin{CS} & white \\
+\hole{11}{6} (J3-18) & IO21 & Encoder 2 \pin{CS} & white \\
+\hole{11}{7} (J3-17) & IO47 & Encoder 3 \pin{CS} & white \\
+\hole{1}{3} (J1-21) & 5V & Mini360 \pin{OUT+} & orange \\
+\bottomrule
+\end{longtable}
+\end{center}
+\textbf{Never connect anything} to: RST, TX, RX, IO0, IO3, IO45, IO46 (start-up pins), IO19, IO20 (USB), IO35--IO38 and IO48 (memory and LED). Leave those socket legs empty.
+
+% =====================================================================
+\section{Stage 6 -- First power-up of the hub with the DevKit}\label{sec:firstpower}
+\begin{steps}
+\item Battery plug: solder its red wire into \hole{18}{23} and the black wire into \hole{17}{12} (insert from the top, solder on the bottom).
+\item Switch: red ``SW IN'' into \hole{18}{24}.
+\item Mini360: black ``BUCK IN$-$'' into \hole{17}{10}, black ``BUCK OUT$-$'' into \hole{17}{8}, orange ``5V'' onto the socket leg \hole{1}{3} (J1 pin 21 = 5V).
+\item \textbf{Before plugging the DevKit in}: battery plug in, switch ON. Measure DC volts:
+\begin{itemize}
+\item \hole{1}{3} (5V socket) to \hole{17}{1}: \underline{\hspace{12mm}} V \quad expect 4.95--5.10
+\item \hole{18}{13} (VBAT) to \hole{17}{1}: \underline{\hspace{12mm}} V \quad expect 10.8--12.6
+\item \hole{17}{22} (battery sense) to \hole{17}{1}: \underline{\hspace{12mm}} V \quad expect VBAT $\times$ 0.18 (1.9--2.3 V). \textbf{Must never be above 3.0 V.}
+\item \hole{1}{23} (3V3 socket) to \hole{17}{1}: expect 0 V (no DevKit yet)
+\end{itemize}
+\item Switch OFF, unplug the battery. Plug the DevKit into the sockets: \textbf{USB end on the column-1 side}, every pin in a socket, none hanging outside.
+\item Battery plug in, switch ON.
+\end{steps}
+\begin{stopbox}
+\textbf{USB rule from now on:} when the USB cable to the laptop is plugged into the DevKit, the slide switch must be \textbf{OFF}. (Laptop USB and the Mini360 must never feed the DevKit at the same time.) The motor drivers are still powered from the battery plug, so you can test motors with the switch OFF and USB connected.
+\end{stopbox}
+\begin{testbox}{6 -- hub powered}
+\begin{checks}
+\item Switch ON (no USB): DevKit LED white about 2 s, then \textbf{blinking blue} (= ``no head''). Not orange any more, because it now sees the battery.
+\item \hole{16}{1} (3V3 bus) to GND: 3.2--3.4 V.
+\item After 1 minute, touch the Mini360 and the DevKit: warm is OK, too hot to hold is not.
+\item Switch OFF, connect the USB cable to the laptop, open the Serial Monitor, press RST. The telemetry lines show the battery voltage as the \textbf{second-last number} on each line. It must be within 0.3 V of your multimeter reading of VBAT: \underline{\hspace{12mm}} V. The last word on each line is \texttt{none} (no head).
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 7 -- IMU (motion sensor)}\label{sec:imu}
+The IMU must sit in the \textbf{handle} (not on a moving joint), glued flat and rigid. Decide its place now and cut the wires to reach the hub (as short as possible, max 20 cm).
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+GY-BMI160 pin & Goes to hub & Signal & Colour \\
+\midrule
+\pin{VIN} & \hole{16}{2} & 3V3 & yellow \\
+\pin{GND} & \hole{17}{2} & GND & black \\
+\pin{SCL} & \hole{13}{2} & SCK & green \\
+\pin{SDA} & \hole{14}{2} & MOSI & green \\
+\pin{SAO} (or SA0 / SDO) & \hole{15}{2} & MISO & green \\
+\pin{CS} & socket leg \hole{1}{8} (J1-16, IO10) & CS IMU & white \\
+\pin{3V3}, \pin{INT1}, \pin{INT2} & \textbf{nothing} -- leave empty & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{steps}
+\item Battery unplugged. Solder the wires directly to the IMU pins (no connector -- connectors shake loose). Heat-shrink if the pins are bare.
+\item Solder the other ends into the holes in the table (insert from top, solder on bottom; the CS wire onto the socket leg on the bottom).
+\item The \pin{3V3} pin of the IMU board is an \emph{output}. Connecting it to anything can damage the board.
+\end{steps}
+\textbf{Orientation:} the IMU board has small arrows printed for X and Y. Glue it so that \textbf{X points along the handle towards the head}, and the \textbf{chip side faces up} when the handle is held normally. If that is impossible, glue it another way and write down exactly how: \underline{\hspace{60mm}}. The software lead will change \texttt{kImuAxis}/\texttt{kImuSign} in \texttt{Pins.h}.
+\begin{testbox}{7 -- IMU}
+Switch OFF, USB on, Serial Monitor open, press RST.
+\begin{checks}
+\item The line \texttt{\# BMI160 not found} is \textbf{gone}.
+\item Lay the handle still: numbers 3, 4, 5 on each line (gx, gy, gz) are all close to 0 (between $-$0.02 and 0.02).
+\item Twist the handle around its long axis: number 3 (gx) changes the most. Tilt it up/down: number 4 (gy). Turn it left/right flat on the table: number 5 (gz).
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 8 -- Buttons}\label{sec:buttons}
+\begin{steps}
+\item For each button find two \textbf{diagonal} legs (continuity: silent, press, beep). Cut the other two legs short or bend them away.
+\item \textbf{Button A} (start/stop, pose; it goes under the thumb): diagonal leg 1 $\rightarrow$ socket leg \hole{1}{12} (J1-12, IO8); diagonal leg 2 $\rightarrow$ \hole{17}{3} (GND, black).
+\item \textbf{Button B} (calibrate, battery): diagonal leg 1 $\rightarrow$ socket leg \hole{1}{9} (J1-15, IO9); diagonal leg 2 $\rightarrow$ \hole{17}{7} (GND, black).
+\item Heat-shrink the button legs.
+\end{steps}
+\begin{testbox}{8 -- buttons}
+\begin{checks}
+\item Battery unplugged, DevKit removed: continuity between \hole{1}{12} and \hole{17}{1} beeps \emph{only} while A is pressed. Same for \hole{1}{9} with B.
+\item Re-insert the DevKit. Switch ON. With no head, tap B: the LED shows the battery level for a few seconds (green = full, red = empty).
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 9 -- Head connector and head resistors}\label{sec:head}
+\subsection{Handle side}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize]
+  \draw[thick,fill=black!75] (0,0) rectangle (3,0.9);
+  \foreach \x/\l in {0.5/1 GND,1.5/2 ID,2.5/3 GND}{\fill[white] (\x,0.45) circle (0.15); \node at (\x,1.25) {\l};}
+  \node[align=center] at (1.5,-0.5) {handle: 3-pin \textbf{female}};
+  \begin{scope}[xshift=6cm]
+  \draw[thick,fill=gray!30] (0,0) rectangle (3,0.9);
+  \foreach \x/\l in {0.5/1,1.5/2,2.5/3}{\fill (\x,0.45) circle (0.12); \node at (\x,1.25) {\l};}
+  \draw[orange!80!black,line width=1.3pt] (0.5,0.45) -- (0.5,-0.4) -- (0.8,-0.4);
+  \draw[fill=orange!40] (0.8,-0.55) rectangle (1.3,-0.25);
+  \draw[orange!80!black,line width=1.3pt] (1.3,-0.4) -- (1.5,-0.4) -- (1.5,0.45);
+  \draw[cGND,line width=1.3pt] (0.5,0.45) -- (0.5,-0.9) -- (2.5,-0.9) -- (2.5,0.45);
+  \node at (1.05,-0.05) {R};
+  \node[align=center] at (1.5,-1.4) {head: 3-pin \textbf{male}, R between 1 and 2, wire 1 to 3};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+\begin{steps}
+\item A 3-pin \textbf{female} header goes in the head socket at the end of joint 3. Solder 3 wires: pin 1 $\rightarrow$ \hole{17}{5} (black), pin 2 $\rightarrow$ \hole{15}{22} (``ID''), pin 3 $\rightarrow$ \hole{17}{6} (black).
+\item These wires pass through all three joints. Leave a loose loop (about 3 cm extra) at every joint so they never pull tight when the joint moves.
+\end{steps}
+\subsection{Head side (one per head)}
+\begin{steps}
+\item Each head gets a 3-pin \textbf{male} header. Solder the head's resistor between pin \textbf{1} and pin \textbf{2}, and a short wire from pin \textbf{1} to pin \textbf{3}. (Because pins 1 and 3 are both ground, the head works even if it is plugged in back-to-front.)
+\item Measure the resistance between pin 1 and pin 2 \emph{before} sealing: it must match the table within 5\,\%.
+\item Seal the resistor and the joints in epoxy or inside a printed pocket filled with glue. Water on the contacts makes the reading wrong (the device then safely turns the motors off).
+\end{steps}
+\begin{center}
+\begin{tabular}{@{}lll l@{}}
+\toprule
+Head & Resistor & Colour bands (4-band) & Measured \\
+\midrule
+spoon & 1.0\kohm & brown-black-red & \underline{\hspace{14mm}} \\
+fork & 2.2\kohm & red-red-red & \underline{\hspace{14mm}} \\
+soup spoon & 3.9\kohm & orange-white-red & \underline{\hspace{14mm}} \\
+comb & 6.8\kohm & blue-grey-red & \underline{\hspace{14mm}} \\
+toothbrush & 10\kohm & brown-black-orange & \underline{\hspace{14mm}} \\
+cup (90\dg) & 15\kohm & brown-green-orange & \underline{\hspace{14mm}} \\
+pen & 22\kohm & red-red-orange & \underline{\hspace{14mm}} \\
+makeup & 33\kohm & orange-orange-orange & \underline{\hspace{14mm}} \\
+test rig & 47\kohm & yellow-violet-orange & \underline{\hspace{14mm}} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{notebox}
+Food-contact heads (spoon, fork, soup spoon, cup) must be printed in \textbf{PETG, not PLA}. Heads must be balanced: their centre of mass within 2--3 cm of the joint axis, and the cup plus drink 100 g or less. The motors are too weak for heavier heads.
+\end{notebox}
+\begin{testbox}{9 -- head detection}
+Motors are not connected yet, so heads can be tested safely. Switch OFF, USB on, Serial Monitor.
+\begin{checks}
+\item No head: last word of each telemetry line is \texttt{none}; LED blinking blue.
+\item Plug in the \textbf{spoon} head: last word becomes \texttt{spoon}; LED turns green.
+\item Try every head you built: the last word must show its name. \quad Done for: \underline{\hspace{50mm}}
+\item Short pins 1 and 2 of the female header with tweezers for 1 s: LED red, word \texttt{shorted}. Remove the tweezers: it recovers.
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 10 -- Encoders and magnets}\label{sec:enc}
+Each encoder reads the angle of one joint from a small magnet that turns with the motor.
+\subsection{Mechanics}
+\begin{steps}
+\item Glue the disc magnet (supplied with the encoder) \textbf{exactly in the centre} of the rotating part of the motor (the end of the shaft / centre of the rotor bell). Use super glue; let it dry 10 min.
+\item Fix the encoder board on the \textbf{non-rotating} part, chip centred under the magnet, chip facing the magnet, with a gap of about \textbf{1 mm} (two business cards stacked). The chip must not touch the magnet.
+\end{steps}
+\subsection{Wiring}
+Encoder board pin names differ between makers. Use this list of equivalent names:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Encoder pin (any of these names) & Goes to & Colour \\
+\midrule
+\pin{VCC}, \pin{3V3}, \pin{3.3V}, \pin{VDD} & 3V3 bus, row 16 & yellow \\
+\pin{GND} & GND bus, row 17 & black \\
+\pin{SCK}, \pin{CLK}, \pin{SCLK} & SCK bus, row 13 & green \\
+\pin{MOSI}, \pin{SDI}, \pin{DI} & MOSI bus, row 14 & green \\
+\pin{MISO}, \pin{SDO}, \pin{DO} & MISO bus, row 15 & green \\
+\pin{CS}, \pin{CSN}, \pin{NCS}, \pin{SS} & its own socket leg (below) & white \\
+\pin{A}, \pin{B}, \pin{Z}, \pin{U}, \pin{V}, \pin{W}, \pin{PWM} & \textbf{nothing} & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Encoder & On motor (joint) & Hub column (rows 13--17) & CS to socket leg \\
+\midrule
+Encoder 1 & motor 1 (roll) & column \textbf{4} & \hole{1}{4} (J1-20, IO14) \\
+Encoder 2 & motor 2 (pitch) & column \textbf{9} & \hole{11}{6} (J3-18, IO21) \\
+Encoder 3 & motor 3 (head bend) & column \textbf{11} & \hole{11}{7} (J3-17, IO47) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{steps}
+\item Battery unplugged. Connect encoder 1 completely, then test it (below), then encoder 2, test, then encoder 3, test.
+\item Keep encoder wires as short as the mechanics allow (max 30 cm). Twist the 6 wires of one encoder loosely together. Leave a slack loop at every joint they cross.
+\item If the encoder board says it needs 5 V only (``5V'' printed, no 3V3): stop and ask the software lead.
+\end{steps}
+\begin{testbox}{10 -- encoders (one by one)}
+Switch OFF, USB on, Serial Monitor, press RST, no head attached (motors are then off and can be turned by hand).
+\begin{checks}
+\item Turn joint 1 slowly by hand: number \textbf{6} on each line (q1) changes smoothly. Numbers 7 and 8 do not change. A quarter turn changes it by about 1.57, a full turn by about 6.28.
+\item Joint 2 changes only number \textbf{7} (q2). Joint 3 changes only number \textbf{8} (q3).
+\item Values do not jump randomly when you hold the joint still. If they jump: magnet off-centre or too far away, or a loose wire.
+\end{checks}
+\end{testbox}
+
+% =====================================================================
+\section{Stage 11 -- Motor drivers and motors}\label{sec:motors}
+Do \textbf{one joint completely} (driver + capacitor + motor + test), then the next. Never connect all three at once the first time.
+
+\subsection{Capacitor on each driver}
+\begin{steps}
+\item Check the capacitor voltage again: \textbf{16 V or more}. A 6.3 V or 10 V capacitor on a 12.6 V battery \textbf{will burst}.
+\item Solder the capacitor directly onto the driver's power pads: \textbf{long leg / leg without stripe (+) to \pin{VIN}} (may be labelled \pin{VM}, \pin{12V} or \pin{+}), \textbf{striped leg ($-$) to \pin{GND}} on the power side. If it does not fit on the pads, solder it at the driver end of the power wires, within 2 cm of the driver.
+\end{steps}
+\subsection{Wiring of one driver}
+\begin{center}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+SimpleFOCMini pin & Driver 1 & Driver 2 & Driver 3 & Colour \\
+\midrule
+power \pin{VIN} (+) & \hole{18}{13} & \hole{18}{15} & \hole{18}{17} & red \\
+power \pin{GND} ($-$) & \hole{17}{13} & \hole{17}{15} & \hole{17}{17} & black \\
+header \pin{GND} & \hole{17}{14} & \hole{17}{16} & \hole{17}{18} & black \\
+header \pin{IN1} & leg \hole{1}{20} (IO4) & leg \hole{1}{16} (IO15) & leg \hole{11}{15} (IO39) & blue \\
+header \pin{IN2} & leg \hole{1}{19} (IO5) & leg \hole{1}{15} (IO16) & leg \hole{11}{16} (IO40) & blue \\
+header \pin{IN3} & leg \hole{1}{18} (IO6) & leg \hole{1}{14} (IO17) & leg \hole{11}{17} (IO41) & blue \\
+header \pin{EN} & leg \hole{1}{17} (IO7) & leg \hole{1}{13} (IO18) & leg \hole{11}{18} (IO42) & blue \\
+motor \pin{M1 M2 M3} & motor 1 & motor 2 & motor 3 & motor wires \\
+\pin{nRT}, \pin{nFT}, \pin{nSLP}, \pin{3V3}, \pin{5V} & \multicolumn{3}{l}{\textbf{nothing} -- leave empty} & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{steps}
+\item Battery unplugged. Read the labels on \emph{your} driver (version 1.0 and 1.1 have the header pins in a different order). Connect by \textbf{name}, never by position.
+\item Solder the wires directly to the driver pins. Heat-shrink.
+\item Motor: the 3 motor wires go to \pin{M1}, \pin{M2}, \pin{M3} in \textbf{any order}. (The start-up alignment finds the order.) Extend the motor wires with 24 AWG if needed; solder + heat-shrink each joint; leave slack at the joints.
+\item Mount the driver with double-sided tape or hot glue on a flat part of the body. Its underside has solder points: nothing metal may touch it.
+\item \textbf{Measure the motor resistance} (battery unplugged, motor disconnected from the driver or before soldering): resistance between each pair of motor wires. Motor \underline{\hspace{4mm}}: 1--2 \underline{\hspace{10mm}}\ohm\ \ 2--3 \underline{\hspace{10mm}}\ohm\ \ 1--3 \underline{\hspace{10mm}}\ohm. All three should be about equal. Give the numbers to the software lead (\texttt{phase\_res\_ohm}).
+\end{steps}
+
+\subsection{First run of one joint (the alignment)}
+At start-up the firmware ``aligns'' each motor once (a small slow movement) and remembers the result. It must be done with the battery connected, or it remembers garbage.
+\begin{steps}
+\item Make sure the joint can move freely about $\pm$30\dg\ and no wire can be caught. No head attached.
+\item Switch OFF, USB connected, Serial Monitor open. \textbf{Battery plug IN} (the drivers need it).
+\item In the Serial Monitor type the letter \textbf{a} (it answers \texttt{\# FOC alignment will run at next boot}).
+\item Press \textbf{RST} on the DevKit. Watch the joint: it makes a small slow movement back and forth, then stops. This is the alignment. Joints whose motor is not connected yet just do nothing.
+\item If the joint shakes, buzzes loudly or spins: \textbf{pull out the battery plug immediately}. See Troubleshooting.
+\end{steps}
+\begin{testbox}{11 -- one joint}
+\begin{checks}
+\item Alignment movement seen on joint \underline{\hspace{6mm}}.
+\item After the alignment, with no head: you can turn the joint by hand (motors off) and its q number changes (Stage 10 test still passes).
+\item Plug in the \textbf{spoon} head: the LED turns green, and the joint becomes \textbf{stiff} (it holds its position). Push it gently with a finger: it resists and comes back. It does not buzz loudly or oscillate.
+\item Pull the head out: the joint goes limp again.
+\item After 2 minutes: driver and motor are at most warm.
+\end{checks}
+Now repeat the whole Stage 11 for the next joint. After each new joint, send \textbf{a} and press RST again (re-aligning the earlier joints is harmless).
+\end{testbox}
+
+% =====================================================================
+\section{Stage 12 -- Joint zero and first stabilisation}\label{sec:zero}
+\begin{steps}
+\item No head attached (motors limp). Switch OFF, USB connected, battery plug in.
+\item Bend all three joints by hand so the head points \textbf{perfectly straight} along the handle (use a ruler along the handle and the head socket).
+\item In the Serial Monitor type \textbf{z}. It answers \texttt{\# joint zero saved}. This is the ``straight'' reference. Done only once (repeat if you take the mechanics apart).
+\item Attach the spoon head. It moves to the straight pose (LED green = IDLE).
+\item Hold the handle in the hand like a spoon. Tap \textbf{A}: LED \textbf{blinking yellow}. This is the 25-second tremor calibration. Hold the handle as when bringing food to the mouth. (With a healthy hand the device may find no tremor and show red with 3 buzzes; that is a correct result. The software lead can test with the \texttt{test rig} head and a shaking table.)
+\item When the calibration succeeds: LED \textbf{breathing green} = stabilising.
+\end{steps}
+\begin{testbox}{12 -- system}
+\begin{checks}
+\item \texttt{z} saved, spoon goes straight when attached.
+\item Hold A for 1 s: LED blinking cyan, joints limp (pose mode). Bend the head, tap A: the new angle is held and remembered for this head.
+\item Remove and re-attach the spoon: it returns to the saved angle by itself.
+\end{checks}
+Motor gain tuning (making the joints follow the tremor fast enough) is done by the software lead with \texttt{tools/serial\_plot.py}. Do not change code values yourself.
+\end{testbox}
+
+% =====================================================================
+\section{Stage 13 -- Final assembly into the 3D-printed body}\label{sec:final}
+\begin{steps}
+\item \textbf{Battery} goes lowest in the handle (near the bottom of the grip), so the device balances near the hand. Wrap it so it cannot slide or rub on sharp edges.
+\item \textbf{Hub perfboard} next to the battery, DevKit facing a wall opening so the \textbf{USB port can be reached} without opening the body. Fix it with screws or hot glue on its edges -- \textbf{not} on top of solder joints. Put insulating tape on the surface the bottom side faces.
+\item \textbf{Drivers} flat against the inside wall, not touching each other or the hub's bottom.
+\item \textbf{IMU} glued rigid in the handle, orientation as in Stage~\ref{sec:imu}. Not on foam tape (foam lets it wobble).
+\item \textbf{Buttons}: A under the thumb, B a little further away (so it is not pressed by accident). Glue them from the inside so they press against the body wall.
+\item \textbf{Slide switch} in the wall, reachable but not where the hand presses.
+\item \textbf{Charger}: its USB-C socket in a wall opening.
+\item \textbf{Wires through the joints}: bundle them with a loose spiral of tape, leave a slack loop of about 3 cm at every joint. Move every joint through its full range by hand: \textbf{no wire may pull tight or get pinched}.
+\item Before closing: shake the open device gently. Nothing rattles, no bare metal can touch other metal.
+\item Close the body. Do not squeeze wires between the halves.
+\end{steps}
+
+% =====================================================================
+\section{Stage 14 -- Final acceptance test}\label{sec:accept}
+Do every line, with the body closed, on battery only (no USB).
+\begin{center}
+\small
+\begin{longtable}{@{}p{8mm}p{75mm}p{70mm}@{}}
+\toprule
+& Action & Expected \\
+\midrule
+\endhead
+$\square$ & Device lying still on the table, switch ON & white about 2 s, then blinking blue (no head) \\
+$\square$ & Attach spoon & green; head goes to its remembered pose; one buzz \\
+$\square$ & Tap B & battery level shown (green = full) for a few seconds \\
+$\square$ & Hold A 1 s & blinking cyan, joints limp; bend head, tap A: pose held \\
+$\square$ & Tap A & blinking yellow 25 s (tremor calibration); hold in eating posture \\
+$\square$ & Calibration finished & breathing green (stabilising) or red + 3 buzzes (no clear tremor: try again) \\
+$\square$ & Tap A while stabilising & stops, back to green \\
+$\square$ & Pull the head out while stabilising & motors limp at once, blinking blue \\
+$\square$ & Attach every head you built, one by one & each moves to its own default pose (cup: 90\dg) \\
+$\square$ & Run 10 minutes stabilising & motors and drivers at most warm, no new noises \\
+$\square$ & Charge with USB-C on the charger socket & charger LED shows charging, then full \\
+$\square$ & Shake the device & nothing rattles inside \\
+\bottomrule
+\end{longtable}
+\end{center}
+Low battery behaviour: below 9.6 V for 2 s the motors stop and the LED turns orange. Charge it.
+
+\vspace{4mm}
+\textbf{Sign-off}\\[2mm]
+Built by: \underline{\hspace{45mm}} \quad Checked by: \underline{\hspace{45mm}} \quad Date: \underline{\hspace{25mm}}
+
+% =====================================================================
+\section{Troubleshooting}
+\begin{center}
+\small
+\begin{longtable}{@{}p{48mm}p{58mm}p{50mm}@{}}
+\toprule
+Symptom & Most likely cause & Fix \\
+\midrule
+\endhead
+DevKit not seen by the laptop & charge-only USB cable; wrong port & use a data cable; use the port labelled USB; BOOT+RST trick (Stage~\ref{sec:flash}) \\
+LED never lights & DevKit v1.1 (LED on IO38) & software lead changes \texttt{RGB\_LED} to 38 \\
+LED orange all the time & battery not seen: plug out, low, or L8/R2/R3 wrong & measure \hole{17}{22}: should be 1.9--2.3 V; check Test 5b \\
+\texttt{BMI160 not found} & IMU wire wrong or loose; SDA/SAO swapped; CS wrong pin & recheck Stage~\ref{sec:imu} table pin by pin with continuity \\
+gx/gy/gz noisy or stuck & IMU loose, or VIN not 3.3 V & glue rigid; measure VIN \\
+q number never changes & encoder CS wrong, magnet missing & recheck CS leg; magnet on rotor centre \\
+q number jumps around & magnet off-centre or gap $>$ 2 mm; long untwisted wires & re-centre; 1 mm gap; shorten wires \\
+Turning joint 1 changes q2 & encoder wired to the wrong CS leg & swap the CS wires so encoder 1 is on \hole{1}{4} \\
+Joint shakes / buzzes / spins after attaching a head & encoder on the wrong motor; bad alignment; alignment ran without battery & pull battery. Check motor/encoder numbers match. Battery in, send \textbf{a}, RST \\
+Joint does nothing, never stiff & EN wire wrong; driver not powered; capacitor reversed & measure VIN on driver = VBAT; recheck EN leg \\
+Joint weak, falls with the head & head too heavy / unbalanced; gains not tuned & balance the head; software lead tunes \\
+Head shows \texttt{generic} instead of its name & wrong resistor; dirty contact & measure the head resistor (pin 1--2); clean the pins \\
+Head shows \texttt{shorted} with no head & ID wire touching ground; water & dry; check \hole{15}{22} wiring \\
+Mini360 hot, voltage drops & short on 5 V or 3V3 & unplug; resistance 5V/3V3 to GND must not be near 0 \\
+Something smells or smokes & short circuit & \textbf{pull the battery plug}; do not switch on again until the cause is found \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% =====================================================================
+\appendix
+\section{Complete wire list (every wire in the device)}
+\small
+\begin{longtable}{@{}p{30mm}p{48mm}p{48mm}p{18mm}@{}}
+\toprule
+Name & From & To & Colour \\
+\midrule
+\endhead
+BATT+ / BATT$-$ & BMS P+ (or B+) / P$-$ & battery plug (female) 1+2 / 4 & red / black \\
+CHG+ / CHG$-$ & charger output + / $-$ & BMS P+ / P$-$ & red / black \\
+VBAT in & battery plug (male) 1+2 & \hole{18}{23} & red \\
+GND in & battery plug (male) 4 & \hole{17}{12} & black \\
+SW IN & \hole{18}{24} & switch middle leg & red \\
+SW OUT & switch ON-side leg & Mini360 IN+ & red \\
+BUCK IN$-$ & Mini360 IN$-$ & \hole{17}{10} & black \\
+BUCK OUT$-$ & Mini360 OUT$-$ & \hole{17}{8} & black \\
+5V & Mini360 OUT+ & leg \hole{1}{3} (J1-21, 5V) & orange \\
+L1--L8 & see Stage~\ref{sec:hub} link table & & \\
+IMU (6 wires) & IMU VIN, GND, SCL, SDA, SAO, CS & column 2 rows 16, 17, 13, 14, 15; CS leg \hole{1}{8} & \\
+ENC1 (6 wires) & VCC, GND, SCK, MOSI, MISO, CS & column 4 rows 16, 17, 13, 14, 15; CS leg \hole{1}{4} & \\
+ENC2 (6 wires) & same & column 9 \ldots; CS leg \hole{11}{6} & \\
+ENC3 (6 wires) & same & column 11 \ldots; CS leg \hole{11}{7} & \\
+D1 (7 wires) & VIN, GND, hdr GND, IN1, IN2, IN3, EN & \hole{18}{13}, \hole{17}{13}, \hole{17}{14}, legs \hole{1}{20}, \hole{1}{19}, \hole{1}{18}, \hole{1}{17} & \\
+D2 (7 wires) & same & \hole{18}{15}, \hole{17}{15}, \hole{17}{16}, legs \hole{1}{16}, \hole{1}{15}, \hole{1}{14}, \hole{1}{13} & \\
+D3 (7 wires) & same & \hole{18}{17}, \hole{17}{17}, \hole{17}{18}, legs \hole{11}{15}, \hole{11}{16}, \hole{11}{17}, \hole{11}{18} & \\
+M1, M2, M3 & driver n M1/M2/M3 & motor n, any order & \\
+BTN A & button A diagonal legs & leg \hole{1}{12} / \hole{17}{3} & \\
+BTN B & button B diagonal legs & leg \hole{1}{9} / \hole{17}{7} & \\
+HEAD 1 / 2 / 3 & female head header pin 1 / 2 / 3 & \hole{17}{5} / \hole{15}{22} / \hole{17}{6} & \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{DevKit pins: used and forbidden}
+\small
+\begin{longtable}{@{}lll|lll@{}}
+\toprule
+J1 pin & Label & Use & J3 pin & Label & Use \\
+\midrule
+\endhead
+1 & 3V3 & 3V3 bus (L4) & 1 & GND & -- \\
+2 & 3V3 & -- & 2 & TX & \textbf{forbidden} \\
+3 & RST & \textbf{forbidden} & 3 & RX & \textbf{forbidden} \\
+4 & IO4 & Driver 1 IN1 & 4 & IO1 & head ID (L7) \\
+5 & IO5 & Driver 1 IN2 & 5 & IO2 & battery sense (L8) \\
+6 & IO6 & Driver 1 IN3 & 6 & IO42 & Driver 3 EN \\
+7 & IO7 & Driver 1 EN & 7 & IO41 & Driver 3 IN3 \\
+8 & IO15 & Driver 2 IN1 & 8 & IO40 & Driver 3 IN2 \\
+9 & IO16 & Driver 2 IN2 & 9 & IO39 & Driver 3 IN1 \\
+10 & IO17 & Driver 2 IN3 & 10 & IO38 & \textbf{forbidden} \\
+11 & IO18 & Driver 2 EN & 11 & IO37 & \textbf{forbidden} (memory) \\
+12 & IO8 & Button A & 12 & IO36 & \textbf{forbidden} (memory) \\
+13 & IO3 & \textbf{forbidden} & 13 & IO35 & \textbf{forbidden} (memory) \\
+14 & IO46 & \textbf{forbidden} & 14 & IO0 & \textbf{forbidden} (BOOT) \\
+15 & IO9 & Button B & 15 & IO45 & \textbf{forbidden} \\
+16 & IO10 & IMU CS & 16 & IO48 & RGB LED (on board) \\
+17 & IO11 & SPI MOSI (L2) & 17 & IO47 & Encoder 3 CS \\
+18 & IO12 & SPI SCK (L1) & 18 & IO21 & Encoder 2 CS \\
+19 & IO13 & SPI MISO (L3) & 19 & IO20 & \textbf{forbidden} (USB) \\
+20 & IO14 & Encoder 1 CS & 20 & IO19 & \textbf{forbidden} (USB) \\
+21 & 5V & Mini360 OUT+ & 21 & GND & GND (L6) \\
+22 & GND & GND (L6) & 22 & GND & GND bus (L5) \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Measurements to hand to the software lead}
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Value \\
+\midrule
+SimpleFOCMini version & \underline{\hspace{40mm}} \\
+DevKit: LED works on IO48? (yes / no = v1.1) & \underline{\hspace{40mm}} \\
+J3 socket row on the perfboard & \underline{\hspace{40mm}} \\
+Mini360 output (V) & \underline{\hspace{40mm}} \\
+Battery voltage, multimeter vs telemetry & \underline{\hspace{40mm}} \\
+IMU orientation (if not X to head, chip up) & \underline{\hspace{40mm}} \\
+Motor 1 / 2 / 3 resistance (two-wire, ohm) & \underline{\hspace{40mm}} \\
+Capacitor value and voltage & \underline{\hspace{40mm}} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

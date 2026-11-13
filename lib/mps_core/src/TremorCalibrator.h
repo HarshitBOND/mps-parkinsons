@@ -25,9 +25,15 @@ struct TremorProfile {
 class TremorCalibrator {
  public:
   static constexpr float kFsDecim = 100.0f;  // Hz after decimation
-  static constexpr float kFmin = 2.5f, kFmax = 12.0f, kFstep = 0.1f;
-  static constexpr int kBins = int((kFmax - kFmin) / kFstep + 1.5f);
+  // Bin spacing = 1 / 25 s: the frequency resolution of the default 25 s window. A coarser grid
+  // (it used to be 0.1 Hz) steps over the 0.04 Hz-wide main lobe of a steady tone, and the
+  // amplitude then reads up to 4x too low depending on where the tone falls between bins.
+  static constexpr float kFmin = 2.5f, kFmax = 12.0f, kFstep = 0.04f;
+  static constexpr int kBins = 239;          // = (kFmax - kFmin) / kFstep + 1, written out to avoid float rounding
+  static_assert(kFmin + (kBins - 1) * kFstep > kFmax - 0.05f, "bins must reach kFmax");
+  static constexpr float kBandHalfHz = 1.0f; // amplitude = band energy within +/- this of the peak
   static constexpr int kLowBins = 6;         // 0.5..1.75 Hz voluntary-band probes
+  static constexpr float kLowMin = 0.5f, kLowStep = 0.25f;
 
   enum class Status { Idle, Running, Done, Failed };
   enum class FailReason { None, NoTremorFound, TooMuchMovement };

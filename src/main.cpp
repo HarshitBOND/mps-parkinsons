@@ -38,6 +38,7 @@ static MotorMode last_mode = MotorMode::Off;
 static uint32_t last_tick_us = 0, tick = 0;
 static float head_volts = 3.3f, vbat = 11.1f;
 static int haptic_ms = 0;
+constexpr float kBuzzVolts = 2.0f;  // motor voltage limit used for the haptic buzz when no head sets one
 
 static float readVolts(int pin, int n = 8) {
   uint32_t s = 0;
@@ -85,13 +86,16 @@ static void setupMotor(int i) {
   mot[i]->voltage_limit = 3.0f;     // overwritten per head by the Controller
   mot[i]->voltage_sensor_align = 2.0f;
   float ze; int dir;
-  if (storage.loadFocAlign(i, ze, dir)) {
+  const bool have_align = storage.loadFocAlign(i, ze, dir);
+  if (have_align) {
     mot[i]->zero_electric_angle = ze;
     mot[i]->sensor_direction = dir > 0 ? Direction::CW : Direction::CCW;
   }
   mot[i]->init();
   mot[i]->initFOC();  // aligns only if no stored values
-  storage.saveFocAlign(i, mot[i]->zero_electric_angle, mot[i]->sensor_direction == Direction::CW ? 1 : -1);
+  // Write flash only after a real alignment, not on every boot (NVS wear).
+  if (!have_align)
+    storage.saveFocAlign(i, mot[i]->zero_electric_angle, mot[i]->sensor_direction == Direction::CW ? 1 : -1);
 }
 
 static Vec3 jointAngles() {
@@ -119,7 +123,7 @@ static void handleSerial() {
     ESP.restart();
   } else if (c == 'a') {
     for (int i = 0; i < 3; ++i) storage.saveFocAlign(i, NOT_SET, 0);
-    Serial.println("# FOC alignment will run at next boot");
+    Serial.println("# FOC alignment will run at next boot. Re-send 'z' afterwards: the joint zero may move.");
   }
 }
 
@@ -183,6 +187,7 @@ void loop() {
     for (int i = 0; i < 3; ++i) drv[i]->voltage_power_supply = vbat;
   }
   in.head_volts = head_volts;
+  in.head_fresh = (tick % 10 == 0);  // the head ADC only changes at 100 Hz: debounce counts samples
   in.vbat = vbat;
   in.btn_a = digitalRead(pins::BTN_A) == LOW;
   in.btn_b = digitalRead(pins::BTN_B) == LOW;
@@ -190,20 +195,33 @@ void loop() {
 
   Outputs out = controller->step(in);
 
-  if (out.motor_mode != last_mode) {
-    for (int i = 0; i < 3; ++i) {
-      if (out.motor_mode == MotorMode::Position) mot[i]->enable(); else mot[i]->disable();
-    }
-    last_mode = out.motor_mode;
-  }
   haptic_ms += out.haptic_pulses * 240;
+  if (!out.haptic_ok) haptic_ms = 0;  // FAULT / LOW_BATTERY / boot: motors stay off, drop the buzz
   float buzz = 0;
+  bool buzzing = false;
   if (haptic_ms > 0) {  // felt, not just seen: 40 Hz +/-1 deg buzz, 120 ms on / 120 ms off
     --haptic_ms;
-    if ((haptic_ms / 120) % 2 == 0) buzz = ((millis() / 12) % 2 ? 1.0f : -1.0f) * kDeg;
+    if ((haptic_ms / 120) % 2 == 0) {
+      buzz = ((millis() / 12) % 2 ? 1.0f : -1.0f) * kDeg;
+      buzzing = true;
+    }
   }
+  // The buzz is made by the motors, so power them for it even in NO_HEAD / POSE (target = where
+  // they are now, +/-1 deg), then release them again.
+  const bool motors_on = out.motor_mode == MotorMode::Position || buzzing;
+  MotorMode eff_mode = motors_on ? MotorMode::Position : MotorMode::Off;
+  if (eff_mode != last_mode) {
+    for (int i = 0; i < 3; ++i) {
+      if (eff_mode == MotorMode::Position) mot[i]->enable(); else mot[i]->disable();
+    }
+    last_mode = eff_mode;
+  }
+  const float vlim = out.motor_mode == MotorMode::Position ? out.voltage_limit : (buzzing ? kBuzzVolts : 0.0f);
   for (int i = 0; i < 3; ++i) {
-    mot[i]->voltage_limit = out.voltage_limit;
+    mot[i]->voltage_limit = vlim;
+    // SimpleFOC copies voltage_limit into the velocity PID limit only once, in init(); without this
+    // line the per-head limit would never take effect and the 3 V set at setup would stay.
+    mot[i]->PID_velocity.limit = vlim;
     target_shaft[i] = out.q_cmd[i] + joint_offset[i] + (i == 0 ? buzz : 0);
   }
   setLed(out, millis());

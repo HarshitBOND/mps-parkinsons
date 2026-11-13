@@ -14,6 +14,14 @@ class Biquad {
   // BandPass uses the constant 0 dB peak-gain form: gain 1 and phase 0 at fc.
   void design(Type t, float fc_hz, float q, float fs_hz);
   void reset() { z1_ = z2_ = 0; }
+  // Put the filter in the steady state for a constant input x (what process(x) would settle to
+  // after a long run of identical samples), in O(1) instead of thousands of process() calls.
+  void presetDc(float x) {
+    // Double precision: for a 0.8 Hz low-pass at 1 kHz, 1 + a1 + a2 is ~1e-5, so float cancels badly.
+    const double y = (double(b0_) + b1_ + b2_) / (1.0 + double(a1_) + a2_) * x;
+    z2_ = float(b2_ * double(x) - a2_ * y);
+    z1_ = float(b1_ * double(x) - a1_ * y + z2_);
+  }
   float process(float x) {
     float y = b0_ * x + z1_;
     z1_ = b1_ * x - a1_ * y + z2_;

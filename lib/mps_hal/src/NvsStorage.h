@@ -19,9 +19,12 @@ class NvsStorage : public mps::Storage {
   void saveJointZero(const mps::Vec3& z) override { prefs_.putBytes("jzero", &z, sizeof z); }
 
   // SimpleFOC alignment results, so the motors do not twitch through alignment at every boot.
+  // Returns false when nothing valid is stored (dir == 0 is the "redo alignment" marker written
+  // by the 'a' serial command), so the caller leaves direction UNKNOWN and SimpleFOC aligns fully.
   bool loadFocAlign(int motor, float& zero_elec, int& dir) {
     float v[2];
     if (prefs_.getBytes(key("foc", motor), v, sizeof v) != sizeof v) return false;
+    if (int(v[1]) == 0) return false;
     zero_elec = v[0]; dir = int(v[1]);
     return true;
   }

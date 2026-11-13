@@ -32,6 +32,7 @@ struct Inputs {
   Vec3 accel;         // m/s^2, handle frame
   Vec3 q_meas;        // joint angles (rad), already zero-referenced
   float head_volts = 3.3f;
+  bool head_fresh = true;  // true only on ticks that carry a NEW head ADC sample (debounce counts samples)
   float vbat = 11.1f;
   bool btn_a = false, btn_b = false;
 };
@@ -43,6 +44,10 @@ struct Outputs {
   Led led = Led::Off;
   float led_level = 0;   // progress / battery 0..1
   int haptic_pulses = 0; // >0: HAL should buzz the motors this many short times (then clears)
+  // True when the HAL may drive the motors for the buzz even though motor_mode is Off/Free
+  // (head removed, POSE). False in BOOT, FAULT and LOW_BATTERY: there the motors must stay off
+  // and the pulses are dropped.
+  bool haptic_ok = false;
 };
 
 struct ControllerConfig {

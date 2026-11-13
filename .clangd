@@ -1,0 +1,29 @@
+# clangd configuration (VS Code "clangd" extension).
+#
+# Why this file exists: PlatformIO generates the include paths only inside its own build, and the
+# PlatformIO IDE extension is not installed (disk space). Without it clangd cannot find
+# <unity.h> or the headers in lib/mps_core, which showed up as red lines in test/*/test_main.cpp.
+# These flags are the same ones the `native` env in platformio.ini uses.
+
+CompileFlags:
+  Add:
+    - -std=c++17
+    # clangd resolves relative -I against either the project root or the file's own folder
+    # depending on version, so list both forms (extra non-existent -I paths are harmless).
+    - -Ilib/mps_core/src
+    - -I.pio/libdeps/native/Unity/src
+    - -I../lib/mps_core/src
+    - -I../../lib/mps_core/src
+    - -I../../../lib/mps_core/src
+    - -I../.pio/libdeps/native/Unity/src
+    - -I../../.pio/libdeps/native/Unity/src
+    - -I../../../.pio/libdeps/native/Unity/src
+
+---
+# Firmware-only files need the Arduino-ESP32 / SimpleFOC headers, which are only downloaded by
+# `pio run -e esp32s3` (done by GitHub Actions, see .github/workflows/ci.yml). Locally clangd cannot
+# resolve them, so do not show a wall of false errors; CI is what checks these files.
+If:
+  PathMatch: [src/.*, lib/mps_hal/.*]
+Diagnostics:
+  Suppress: "*"
