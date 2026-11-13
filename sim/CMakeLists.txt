@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+project(mps_sim CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+file(GLOB CORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../lib/mps_core/src/*.cpp)
+add_executable(sim_runner sim_main.cpp ${CORE_SRC})
+target_include_directories(sim_runner PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../lib/mps_core/src)
+target_compile_options(sim_runner PRIVATE -Wall)

@@ -1,0 +1,5 @@
+{
+  "platformio-ide.useBuiltinPIOCore": false,
+  "platformio-ide.customPATH": "${workspaceFolder}/.venv/bin",
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python"
+}
