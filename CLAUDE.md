@@ -166,11 +166,12 @@ Serial commands to the device: `z` = save joint zero (head straight), `p` = prin
 
 ---
 
-## 8. Tooling installed on this Mac
-- `.venv` with PlatformIO Core 6.2, numpy, scipy, matplotlib, pyserial · cmake (Homebrew) · PrusaSlicer.
-- Recommended editor extensions: `.vscode/extensions.json` (PlatformIO IDE, clangd, Python, Serial Monitor).
-- Not installed (disk was full): **KiCad** and **FreeCAD**. `brew install --cask kicad freecad` needs ~8 GB free. OpenSCAD's Homebrew cask is disabled; download it from openscad.org. Fusion 360 needs an Autodesk login.
-- Wokwi cannot simulate BLDC + SimpleFOC + MT6835, so the simulator here is the SIL in `sim/`.
+## 8. Tooling and where things are tested
+- **Mac:** `.venv` (PlatformIO Core, numpy, scipy, matplotlib, pyserial), cmake, PrusaSlicer. VS Code extensions installed: clangd, Serial Monitor, Wokwi. The Mac disk is nearly full, so heavy builds run in the cloud.
+- **Cloud (GitHub Actions, private repo `mps-parkinsons`):** every push runs `.github/workflows/ci.yml`: 23 unit tests, the tremor simulation (plots saved as an artifact), and a **real ESP32-S3 firmware build** (firmware.bin saved as an artifact). Check with `gh run list` / `gh run view`.
+- **Platform note:** the firmware uses the **pioarduino** platform (Arduino-ESP32 3.x) because current SimpleFOC refuses Arduino-ESP32 2.x. Do not switch back to the stock `espressif32` platform.
+- Not installed: PlatformIO IDE extension (disk), KiCad, FreeCAD (`brew install --cask kicad freecad` needs ~8 GB). OpenSCAD's cask is disabled. Fusion 360 needs an Autodesk login.
+- Wokwi cannot simulate BLDC + SimpleFOC + MT6835, so the motor/tremor simulator is the SIL in `sim/`. Wokwi is only useful for buttons, LED and head-ID logic and needs a free token.
 
 ## 9. Claude skills in this repo
 `/test`, `/sim`, `/build-flash`, `/wiring-check`, `/head-add`, `/ux-review`, in `.claude/skills/`.
