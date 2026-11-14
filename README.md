@@ -18,6 +18,7 @@ pio test -e native            # unit tests, no hardware needed
 python sim/run_sim.py         # tremor simulation → sim/out/*.png
 pio run -e esp32s3 -t upload  # build + flash the device
 python tools/serial_plot.py   # live view of the device
+bash tools/make_arduino_package.sh  # technician zip (Arduino IDE) → dist/
 ```
 
 Wiring: [hardware/WIRING.md](hardware/WIRING.md)

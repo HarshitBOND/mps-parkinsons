@@ -1,9 +1,45 @@
 // Persistence interface. ESP32: NVS (Preferences) in lib/mps_hal. Sim/tests: MemoryStorage.
 #pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+#include "GimbalKinematics.h"
 #include "HeadId.h"
 #include "TremorCalibrator.h"
 
 namespace mps {
+
+// ---- Validation of anything read back from flash -----------------------------------------
+// NVS can hold garbage (older firmware with another struct layout, a half-written record,
+// bit flips). Unchecked, a NaN or huge value goes straight into the motor setpoints.
+
+inline bool validProfile(const TremorProfile& p) {
+  uint8_t raw;  // read the bool's byte, not the bool: a stored 0x37 is not a valid bool
+  std::memcpy(&raw, &p.valid, 1);
+  if (raw != 1) return false;
+  return std::isfinite(p.f0_hz) && p.f0_hz >= TremorCalibrator::kFmin && p.f0_hz <= TremorCalibrator::kFmax &&
+         std::isfinite(p.bw_hz) && p.bw_hz > 0 && p.bw_hz <= TremorCalibrator::kFmax &&
+         std::isfinite(p.amp_rad) && p.amp_rad >= 0 && p.amp_rad < 1.0f &&
+         std::isfinite(p.voluntary_ratio) && finite3(p.axis_weight);
+}
+
+// Posed home angles: finite, within +/-180 deg, and far enough from gimbal lock for this head.
+inline bool validPose(const Vec3& q, float joint_limit_rad) {
+  if (!finite3(q)) return false;
+  for (int i = 0; i < 3; ++i)
+    if (std::fabs(q[i]) > kPi + 1e-3f) return false;
+  return !GimbalKinematics::poseTooCloseToLock(q, joint_limit_rad);
+}
+
+// Encoder shaft angles at joint zero. SimpleFOC reports single-turn absolute angles at boot,
+// so anything beyond a few turns is corrupt.
+inline bool validJointZero(const Vec3& z) {
+  if (!finite3(z)) return false;
+  for (int i = 0; i < 3; ++i)
+    if (std::fabs(z[i]) > 8 * kPi) return false;
+  return true;
+}
 
 class Storage {
  public:

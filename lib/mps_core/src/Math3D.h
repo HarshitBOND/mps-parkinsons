@@ -91,11 +91,12 @@ struct Mat3 {
 
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-// Wrap angle a to the representation closest to ref.
+inline bool finite3(const Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+// Wrap angle a to the representation closest to ref. O(1): std::remainder instead of a while
+// loop, which would spin for ~1e30 iterations on a corrupted (huge) value. NaN in -> NaN out.
 inline float wrapNear(float a, float ref) {
-  while (a - ref > kPi) a -= 2 * kPi;
-  while (a - ref < -kPi) a += 2 * kPi;
-  return a;
+  return ref + std::remainder(a - ref, 2 * kPi);
 }
 
 }  // namespace mps

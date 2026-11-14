@@ -51,7 +51,7 @@ Do not use: GPIO 0, 3, 45, 46 (strapping), 19/20 (USB), 26–37 (flash + octal P
 ```
 pin 1  GND
 pin 2  ID   (head resistor between pin 2 and pin 1)
-pin 3  GND  (second ground pin = more reliable contact + makes the connector polarised by design)
+pin 3  GND  (second ground pin = more reliable contact; GND-ID-GND is symmetric, so the head works either way round)
 ```
 
 The 2 wires to this connector pass through all 3 joints. Joint travel is limited (pose ± 30°), so use
@@ -74,10 +74,11 @@ reading drop towards "short", and the firmware then turns the motors off (safe f
 | makeup | 33 kΩ | 2.53 V | straight |
 | test rig | 47 kΩ | 2.72 V | straight |
 | any other value | — | — | "generic", mass = 5 g per kΩ |
-| none (open) | ∞ | ≥ 3.10 V | motors off |
+| none (open) | ∞ | ≥ 2.95 V | motors off (the S3 ADC saturates near 3.1 V, so the threshold sits below it) |
 
 ## Assembly checks before first power-on
 1. Mini360 output set to 5.0 V with a multimeter, without the ESP32 connected.
 2. Every driver has its capacitor, with the polarity checked.
 3. Measure each motor's phase resistance and enter it in `MotorSpec::phase_res_ohm` (HeadId.h).
-4. First boot with the head straight, then send `z` on the serial monitor to store the joint zero.
+4. First boot with **no head attached** (motors off, blinking blue). Bend the joints straight by hand, then send `z`
+   on the serial monitor to store the joint zero. `z` is refused while the motors hold (it would make the joints jump).

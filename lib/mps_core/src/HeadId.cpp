@@ -7,7 +7,6 @@ namespace mps {
 namespace {
 
 constexpr float kG = 9.81f;
-constexpr float kOpenVolts = 3.10f;   // ESP32-S3 ADC saturates ~3.1 V at 12 dB attenuation
 constexpr float kShortOhms = 300.0f;
 constexpr float kBinTolerance = 1.12f; // +/-12 %: 5 % resistor + 1 % pull-up + ADC error
 
@@ -54,7 +53,7 @@ const HeadParams* HeadId::table(int& count) {
 }
 
 float HeadId::voltsToOhms(float v) {
-  if (v >= kOpenVolts) return -1.0f;
+  if (v >= HeadId::kOpenVolts) return -1.0f;
   if (v <= 0) return 0.0f;
   return kPullup * v / (kVref - v);
 }

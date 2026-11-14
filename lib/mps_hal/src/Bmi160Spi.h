@@ -11,6 +11,7 @@ class Bmi160Spi {
  public:
   Bmi160Spi(SPIClass& spi, int cs, uint32_t hz = 8000000) : spi_(spi), cs_(cs), settings_(hz, MSBFIRST, SPI_MODE3) {}
   bool begin();                       // true if chip id 0xD1 was read
+  // false (and zeros) when the frame is all 0x00 / 0xFF, i.e. the chip is not answering.
   bool read(mps::Vec3& gyro_rad_s, mps::Vec3& accel_ms2);
   uint8_t chipId() { return readReg(0x00); }
 

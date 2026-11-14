@@ -92,7 +92,7 @@ The real motors will be worse than the model. Re-measure on hardware with `tools
 
 - Known heads match within ±12 %, which covers 5 % resistors and ADC error.
 - **Any other resistor still works:** it becomes a *generic* head with **mass = 5 g per kΩ**. That keeps the original "linear mapping" idea, so a random head never breaks anything; heavy generic heads just get a lower gain.
-- Short (< 300 Ω, e.g. a wet connector) → FAULT, motors off.
+- Short (< 300 Ω, e.g. a wet connector) → FAULT, motors off. Open socket = ≥ 2.95 V at the ADC.
 - Head parameters (mass, centre-of-mass offset, voltage limit, gain, joint limit, level-hold, default pose): `kTable` in [HeadId.cpp](lib/mps_core/src/HeadId.cpp). Use `/head-add` to add one.
 
 ---
@@ -124,13 +124,14 @@ lib/mps_core/src/   PORTABLE C++17. No Arduino headers. Runs on the ESP32 AND th
   HeadId.*            resistor → head params, torque check, debounce (per ADC sample)
   GimbalKinematics.h  FK / IK / gimbal-lock / clamp
   Stabilizer.*        HP → BP → integrate → IK
-  Controller.*        state machine: BOOT→CAL_SENSORS→NO_HEAD→MOVE_TO_POSE→IDLE⇄POSE→CAL_TREMOR→STABILIZE (+LOW_BATTERY, FAULT)
+  Controller.*        state machine: BOOT→CAL_SENSORS→NO_HEAD→MOVE_TO_POSE→IDLE⇄POSE→CAL_TREMOR→STABILIZE (+LOW_BATTERY, FAULT, HW_FAULT)
   Storage.h, Button.h
 lib/mps_hal/src/    ESP32 only: Pins.h, Bmi160Spi.*, NvsStorage.h
 src/main.cpp        firmware glue: SimpleFOC ×3, 1 kHz Controller tick, LED, haptic buzz, 100 Hz CSV telemetry
 test/               Unity tests (native): test_signal, test_head_kinematics, test_controller
 sim/                plant.py (synthetic patient), sim_main.cpp (runs Controller), run_sim.py (metrics + plots)
 tools/serial_plot.py live plot from the real device
+tools/make_arduino_package.sh  flattens lib/ + src/ into an Arduino IDE sketch; package/ holds its .ino, README, REPORT
 hardware/WIRING.md   power path, pin table, head connector, resistor table
 ```
 
@@ -140,6 +141,7 @@ hardware/WIRING.md   power path, pin table, head connector, resistor table
 - No heap allocation or blocking calls in the 1 kHz path.
 - After any change to filters, the controller or the head table: run `pio test -e native` **and** `sim/run_sim.py`. Attenuation must stay better than −10 dB.
 - Keep [hardware/WIRING.md](hardware/WIRING.md) and `Pins.h` in sync.
+- After any firmware change, re-run `tools/make_arduino_package.sh` and update `package/REPORT.md` / `package/README.md` if behaviour, pins or numbers changed.
 
 ---
 
@@ -147,17 +149,22 @@ hardware/WIRING.md   power path, pin table, head connector, resistor table
 
 ```bash
 source .venv/bin/activate                 # PlatformIO + numpy/scipy/matplotlib/pyserial live here
-pio test -e native                        # 31 unit tests on the Mac
+pio test -e native                        # 46 unit tests on the Mac
 python sim/run_sim.py                     # SIL simulation, plots in sim/out/*.png
 python sim/run_sim.py --scenario cup --f0 6.5 --amp 4
 pio run -e esp32s3                        # build firmware
 pio run -e esp32s3 -t upload              # flash over USB
 python tools/serial_plot.py               # live telemetry (921600 baud)
+bash tools/make_arduino_package.sh        # technician zip → dist/MPS_Parkinsons_Firmware.zip (Arduino IDE sketch + package/README.md + package/REPORT.md)
 ```
 
-Haptic buzz: the motors make it, so the HAL powers them briefly for it even in NO_HEAD and POSE (`Outputs::haptic_ok`). It is dropped in BOOT, FAULT and LOW_BATTERY, where the motors must stay off. Head ID is debounced over 8 *ADC samples* (80 ms at the 100 Hz ADC rate; `Inputs::head_fresh`), not over 1 kHz ticks.
+Haptic buzz: the motors make it, so the HAL powers them briefly for it even in NO_HEAD and POSE (`Outputs::haptic_ok`). It is dropped in BOOT, FAULT, LOW_BATTERY and HW_FAULT, where the motors must stay off. Head ID is debounced over 8 *ADC samples* (80 ms at the 100 Hz ADC rate; `Inputs::head_fresh`), not over 1 kHz ticks.
 
-Serial commands to the device: `z` = save joint zero (head straight), `p` = print profile, `r` = wipe the profile and poses, `a` = redo the FOC alignment next boot.
+Serial commands to the device: `z` = save joint zero (head straight; refused while the motors hold, so use it with no head attached or in POSE), `p` = print profile, `r` = wipe the profile and poses (joint zero and FOC alignment are kept), `a` = redo the FOC alignment next boot.
+
+**HW_FAULT** (red double flash, motors off until power-cycle): IMU not found or silent for 0.5 s, an encoder not answering, a motor whose FOC init failed, or motor supply < 8.5 V at boot (USB power only). The serial log says which part.
+
+**Robustness rules (from the final review):** everything read from NVS is validated (`validProfile/validPose/validJointZero` in Storage.h) before use; Controller sanitises NaN/inf inputs and clamps dt; Stabilizer never outputs NaN; IK picks the closer of its two solutions; POSE refuses a pose whose middle joint is within 15° + the head's joint limit of 90°; the head socket counts as open from 2.95 V (ADC saturates ~3.1 V); the 1 kHz tick runs on a fixed grid.
 
 ### First hardware bring-up
 1. Check the BMI160 alone: the boot log must not say "BMI160 not found".
@@ -171,7 +178,7 @@ Serial commands to the device: `z` = save joint zero (head straight), `p` = prin
 
 ## 8. Tooling and where things are tested
 - **Mac:** `.venv` (PlatformIO Core, numpy, scipy, matplotlib, pyserial), cmake, PrusaSlicer. VS Code extensions installed: clangd, Serial Monitor, Wokwi. The Mac disk is nearly full, so heavy builds run in the cloud.
-- **Cloud (GitHub Actions, private repo `mps-parkinsons`):** every push runs `.github/workflows/ci.yml`: 31 unit tests, the tremor simulation (plots saved as an artifact), and a **real ESP32-S3 firmware build** (firmware.bin saved as an artifact). Check with `gh run list` / `gh run view`.
+- **Cloud (GitHub Actions, private repo `mps-parkinsons`):** every push runs `.github/workflows/ci.yml`: 46 unit tests, the tremor simulation (plots saved as an artifact), and a **real ESP32-S3 firmware build** (firmware.bin saved as an artifact). Check with `gh run list` / `gh run view`.
 - **Platform note:** the firmware uses the **pioarduino** platform (Arduino-ESP32 3.x) because current SimpleFOC refuses Arduino-ESP32 2.x. Do not switch back to the stock `espressif32` platform.
 - Not installed: PlatformIO IDE extension (disk), KiCad, FreeCAD (`brew install --cask kicad freecad` needs ~8 GB). OpenSCAD's cask is disabled. Fusion 360 needs an Autodesk login.
 - Wokwi cannot simulate BLDC + SimpleFOC + MT6835, so the motor/tremor simulator is the SIL in `sim/`. Wokwi is only useful for buttons, LED and head-ID logic and needs a free token.

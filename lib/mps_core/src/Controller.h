@@ -16,14 +16,16 @@
 namespace mps {
 
 enum class State : uint8_t {
-  Boot, CalibrateSensors, NoHead, MoveToPose, Idle, Pose, CalibrateTremor, Stabilize, LowBattery, Fault
+  Boot, CalibrateSensors, NoHead, MoveToPose, Idle, Pose, CalibrateTremor, Stabilize, LowBattery, Fault,
+  HardwareFault  // IMU / motor / encoder failed: motors off until reboot
 };
 const char* stateName(State s);
 
 enum class MotorMode : uint8_t { Off, Free, Position };
 
 enum class Led : uint8_t {
-  Off, Boot, NoHead, Idle, Pose, Calibrating, Stabilizing, Battery, Error, LowBattery
+  Off, Boot, NoHead, Idle, Pose, Calibrating, Stabilizing, Battery, Error, LowBattery,
+  HardwareFault  // red double-flash: different from the plain red blink of a shorted head
 };
 
 struct Inputs {
@@ -35,6 +37,8 @@ struct Inputs {
   bool head_fresh = true;  // true only on ticks that carry a NEW head ADC sample (debounce counts samples)
   float vbat = 11.1f;
   bool btn_a = false, btn_b = false;
+  bool imu_ok = true;  // false when the IMU read returned a dead-bus frame (all 0x00 / 0xFF)
+  bool hw_ok = true;   // false when the HAL found a failed part at boot (IMU, motor, encoder)
 };
 
 struct Outputs {
@@ -58,6 +62,7 @@ struct ControllerConfig {
   float vbat_low = 9.6f;   // 3.2 V/cell: warn and stop
   float vbat_ok = 10.2f;   // hysteresis to leave LowBattery
   float error_show_s = 3.0f;
+  float imu_dead_s = 0.5f;  // IMU silent (bad frames or |accel| < 0.2 g) this long -> HARDWARE_FAULT
   StabilizerConfig stab;
 };
 
@@ -78,6 +83,7 @@ class Controller {
  private:
   void enter(State s);
   void startStabilize(const Vec3& up);
+  void attachHead(const HeadParams& head, const Vec3& q_meas);
   Vec3 slewTo(const Vec3& target, float dt);
 
   Storage& storage_;
@@ -95,6 +101,8 @@ class Controller {
   float low_batt_t_ = 0;
   float error_t_ = 0;
   float battery_show_t_ = 0;
+  float imu_bad_t_ = 0;
+  Vec3 last_accel_{0, 0, 9.81f};
   int pending_haptic_ = 0;
 };
 

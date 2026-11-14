@@ -51,6 +51,17 @@ Vec3 Stabilizer::update(const Vec3& gyro, const Vec3& up_body, float dt) {
   }
 
   Vec3 q = GimbalKinematics::inverse(target, q_prev_);
+  if (!finite3(q)) {
+    // NaN/inf (bad IMU sample, corrupted state): never send it to the motors. Restart the
+    // filters from rest and hold the posed angle.
+    const bool up_ok = finite3(up_body);
+    for (int i = 0; i < 3; ++i) {
+      hp_[i].reset(); bp_[i].reset(); integ_[i].reset(); lp_up_[i].reset();
+      if (up_ok) lp_up_[i].presetDc(up_body[i]);
+    }
+    tremor_ = Vec3{};
+    q = q_home_;
+  }
   Vec3 qc = GimbalKinematics::clampAround(q, q_home_, head_.joint_limit_rad);
   saturated_ = (qc.x != q.x) || (qc.y != q.y) || (qc.z != q.z);
   lock_warn_ = GimbalKinematics::nearGimbalLock(qc);

@@ -51,6 +51,10 @@ bool Bmi160Spi::begin() {
 bool Bmi160Spi::read(mps::Vec3& g, mps::Vec3& a) {
   uint8_t b[12];
   readBurst(REG_GYR_DATA, b, 12);
+  // A missing chip / broken MISO reads all 0x00 or all 0xFF. Real data always has noise.
+  bool all00 = true, allFF = true;
+  for (uint8_t v : b) { all00 &= (v == 0x00); allFF &= (v == 0xFF); }
+  if (all00 || allFF) { g = mps::Vec3{}; a = mps::Vec3{}; return false; }
   for (int i = 0; i < 3; ++i) {
     int16_t gr = int16_t(b[2 * i] | (b[2 * i + 1] << 8));
     int16_t ar = int16_t(b[6 + 2 * i] | (b[6 + 2 * i + 1] << 8));

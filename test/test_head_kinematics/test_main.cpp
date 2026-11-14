@@ -1,6 +1,7 @@
 // Head ID + gimbal kinematics.  Run: pio test -e native
 #include <unity.h>
 
+#include <cmath>
 #include <initializer_list>
 
 #include "GimbalKinematics.h"
@@ -113,6 +114,65 @@ static void test_gimbal_lock_detection() {
   TEST_ASSERT_TRUE(GimbalKinematics::nearGimbalLock({0, 85 * kDeg, 0}));
 }
 
+// Fix: open socket read at the ADC saturation edge (3.0-3.1 V) must never become a powered head.
+static void test_open_threshold_below_adc_saturation() {
+  for (float v : {2.96f, 3.00f, 3.05f, 3.09f, 3.12f, 3.30f})
+    TEST_ASSERT_TRUE_MESSAGE(HeadId::classify(v).type == HeadType::None, "open socket read as a head");
+  // The highest table head (47k test rig) still fits, with its +/-10 % tolerance.
+  TEST_ASSERT_EQUAL_STRING("test_rig", HeadId::classify(HeadId::ohmsToVolts(47000 * 1.10f)).name);
+  TEST_ASSERT_TRUE(HeadId::ohmsToVolts(47000 * 1.12f) < HeadId::kOpenVolts);
+}
+
+// Fix: wrapNear must be O(1) and must not hang on corrupted values.
+static void test_wrapNear_handles_huge_and_nan() {
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.5f, wrapNear(0.5f + 6 * kPi, 0.0f));
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.3f + 4 * kPi, wrapNear(0.3f, 10.0f));
+  float w = wrapNear(1e30f, 0.0f);  // used to loop ~1e30 times
+  TEST_ASSERT_TRUE(std::isfinite(w) && std::fabs(w) <= kPi + 1e-4f);
+  TEST_ASSERT_TRUE(std::isnan(wrapNear(NAN, 0.0f)));
+}
+
+// Fix: IK must use the dual solution (q1+pi, pi-q2, q3+pi) when it is the closer one, otherwise
+// joints 1 and 3 flip by 180 deg as soon as the target crosses q2 = 90 deg.
+static void test_ik_picks_dual_solution_past_lock() {
+  Vec3 ref{0.1f, 86 * kDeg, 0.2f};
+  Vec3 tgt{0.1f, 95 * kDeg, 0.2f};
+  Vec3 r = GimbalKinematics::inverse(GimbalKinematics::forward(tgt), ref);
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, tgt.x, r.x);
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, tgt.y, r.y);
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, tgt.z, r.z);
+}
+
+static void test_ik_small_steps_never_jump_anywhere_on_the_sphere() {
+  // Walk q2 across +/-100 deg in 0.5 deg steps (with q1/q3 moving too): every IK result must
+  // reproduce the commanded orientation AND stay next to the previous joint angles.
+  Vec3 prev{0.3f - 0.2f, -100 * kDeg, -0.4f - 0.3f};  // = q at d = -100
+  for (float d = -100; d <= 100; d += 0.5f) {
+    Vec3 q{0.3f + 0.002f * d, d * kDeg, -0.4f + 0.003f * d};
+    Mat3 f = GimbalKinematics::forward(q);
+    Vec3 r = GimbalKinematics::inverse(f, prev);
+    Mat3 g = GimbalKinematics::forward(r);
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) TEST_ASSERT_FLOAT_WITHIN(2e-3f, f.m[i][j], g.m[i][j]);
+    if (std::fabs(std::fabs(d) - 90) > 2) {  // away from the singular point itself
+      Vec3 step = r - prev;
+      TEST_ASSERT_TRUE_MESSAGE(step.norm() < 5 * kDeg, "IK jumped");
+    }
+    prev = r;
+  }
+}
+
+// Fix: POSE refusal margin = 15 deg + the head's joint limit.
+static void test_pose_lock_margin_includes_joint_limit() {
+  float lim = HeadId::fromType(HeadType::Spoon).joint_limit_rad;  // 25 deg -> |q2| <= 50 deg allowed
+  TEST_ASSERT_FALSE(GimbalKinematics::poseTooCloseToLock({0, 49 * kDeg, 0}, lim));
+  TEST_ASSERT_TRUE(GimbalKinematics::poseTooCloseToLock({0, 51 * kDeg, 0}, lim));
+  TEST_ASSERT_TRUE(GimbalKinematics::poseTooCloseToLock({0, -51 * kDeg, 0}, lim));
+  TEST_ASSERT_FALSE(GimbalKinematics::poseTooCloseToLock({0, 0, 90 * kDeg}, lim));  // cup bend on q3 is fine
+  // Worst case inside the travel: home + limit still keeps 15 deg from the lock.
+  TEST_ASSERT_FALSE(GimbalKinematics::nearGimbalLock({0, 49 * kDeg + lim, 0}));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_every_table_head_classifies_with_5pct_tolerance);
@@ -125,5 +185,10 @@ int main() {
   RUN_TEST(test_ik_roundtrip_spoon_and_cup_poses);
   RUN_TEST(test_same_handle_roll_needs_different_motors_at_cup_pose);
   RUN_TEST(test_gimbal_lock_detection);
+  RUN_TEST(test_open_threshold_below_adc_saturation);
+  RUN_TEST(test_wrapNear_handles_huge_and_nan);
+  RUN_TEST(test_ik_picks_dual_solution_past_lock);
+  RUN_TEST(test_ik_small_steps_never_jump_anywhere_on_the_sphere);
+  RUN_TEST(test_pose_lock_margin_includes_joint_limit);
   return UNITY_END();
 }

@@ -35,7 +35,11 @@ int main(int argc, char** argv) {
   if (!f) { std::perror(argv[1]); return 1; }
   std::vector<Sample> data;
   char line[256];
-  std::fgets(line, sizeof line, f);  // header
+  if (!std::fgets(line, sizeof line, f)) {  // header
+    std::fprintf(stderr, "%s: empty file\n", argv[1]);
+    std::fclose(f);
+    return 1;
+  }
   Sample s;
   while (std::fscanf(f, "%f,%f,%f,%f,%f,%f,%f", &s.t, &s.gx, &s.gy, &s.gz, &s.ax, &s.ay, &s.az) == 7) data.push_back(s);
   std::fclose(f);

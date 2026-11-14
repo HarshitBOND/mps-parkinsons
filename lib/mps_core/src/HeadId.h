@@ -53,6 +53,11 @@ class HeadId {
   static constexpr float kVref = 3.3f;
   static constexpr float kPullup = 10000.0f;
   static constexpr float kGenericGramsPerKohm = 5.0f;
+  // Open socket. The ESP32-S3 ADC saturates at ~3.1 V (12 dB attenuation), so an open input reads
+  // 3.05-3.1 V and noise can dip below a 3.10 V threshold: it then looked like a ~150 kOhm generic
+  // head and powered the motors. 2.95 V (= 84 kOhm) leaves margin; the 47k test rig reads 2.72 V
+  // (2.77 V at +12 %), so every table head still fits below it.
+  static constexpr float kOpenVolts = 2.95f;
 
   // Volts at the ADC pin -> resistance (Ohm). Returns <0 for open circuit.
   static float voltsToOhms(float v);

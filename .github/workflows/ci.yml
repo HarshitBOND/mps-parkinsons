@@ -23,3 +23,7 @@ jobs:
         run: pio run -e esp32s3
       - uses: actions/upload-artifact@v4
         with: { name: firmware, path: .pio/build/esp32s3/firmware.bin }
+      - name: Technician package (Arduino IDE sketch + README + REPORT)
+        run: bash tools/make_arduino_package.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: MPS_Parkinsons_Firmware, path: dist/MPS_Parkinsons_Firmware.zip }
